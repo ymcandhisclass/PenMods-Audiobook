@@ -1,0 +1,23 @@
+module Audiobook
+
+singleton Theme 1.0 Theme.qml
+singleton Player 1.0 Player.qml
+singleton Router 1.0 Router.qml
+
+TitleBar 1.0 components/TitleBar.qml
+BookRow 1.0 components/BookRow.qml
+ChapterRow 1.0 components/ChapterRow.qml
+SearchBar 1.0 components/SearchBar.qml
+CoverImage 1.0 components/CoverImage.qml
+PlayerSlider 1.0 components/PlayerSlider.qml
+Toast 1.0 components/Toast.qml
+ErrorOverlay 1.0 components/ErrorOverlay.qml
+Loading 1.0 components/Loading.qml
+VirtualKeyboardInput 1.0 components/VirtualKeyboardInput.qml
+
+HomePage 1.0 pages/HomePage.qml
+SearchPage 1.0 pages/SearchPage.qml
+BookPage 1.0 pages/BookPage.qml
+PlayerPage 1.0 pages/PlayerPage.qml
+CachePage 1.0 pages/CachePage.qml
+SettingsPage 1.0 pages/SettingsPage.qml

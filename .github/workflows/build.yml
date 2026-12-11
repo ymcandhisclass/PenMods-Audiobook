@@ -1,0 +1,102 @@
+name: build
+
+# 构建/打包/发布流水线：
+#   push / PR  → go vet + go test + 交叉编译 arm64 静态 binary + ELF 自检 + 打 zip，上传 artifact
+#   v* tag     → 额外把 zip 挂到 GitHub Release
+#
+# 产物契约见 docs/api-contract.md；脚本用法见 README「构建」一节。
+# 设备侧需要 linux/arm64 静态二进制（Go，CGO_ENABLED=0，无 zig / Qt 交叉工具链）。
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (linux/arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Toolchain versions
+        run: |
+          go version
+          python3 --version
+
+      - name: go mod download
+        working-directory: server
+        run: go mod download
+
+      - name: go vet
+        working-directory: server
+        run: go vet ./...
+
+      - name: go test
+        working-directory: server
+        run: go test ./...
+
+      - name: Build (linux/arm64 static)
+        run: bash scripts/build.sh
+
+      - name: Verify ELF (AArch64 / static / size)
+        run: python3 scripts/verify_bin.py build/server
+
+      - name: Generate icon if missing
+        run: test -f icon.png || python3 scripts/make_icon.py
+
+      - name: Package (dist/ + zip)
+        run: bash scripts/package.sh --skip-build
+
+      - name: Verify zip layout
+        run: |
+          python3 - <<'PY'
+          import glob, sys, zipfile
+          zips = glob.glob("dist/PenMods-Audiobook-v*.zip")
+          assert zips, "没有产出 zip"
+          z = zips[0]
+          with zipfile.ZipFile(z) as zf:
+              names = zf.namelist()
+              tops = {n.split("/")[0] for n in names}
+              assert tops == {"com.iting.audiobook"}, f"顶层目录不对: {tops}"
+              for need in ("metadata.json", "icon.png", "server", "run_server.sh"):
+                  assert f"com.iting.audiobook/{need}" in names, f"zip 内缺少 {need}"
+              assert any(n.startswith("com.iting.audiobook/qml/") for n in names), "zip 内缺少 qml/"
+              assert zf.testzip() is None
+          print(f"zip ok: {z} ({len(names)} 个条目)")
+          PY
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PenMods-Audiobook-v${{ github.run_number }}
+          path: |
+            dist/PenMods-Audiobook-*.zip
+            dist/com.iting.audiobook
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach zip to Release (v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PenMods-Audiobook-*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true

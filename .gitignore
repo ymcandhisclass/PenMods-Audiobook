@@ -1,0 +1,21 @@
+# 构建产物 / 运行期数据（注意：server/ 是 Go 源码目录，不能忽略）
+/build/
+/dist/
+/server
+/server.exe
+/cache/
+/run/
+/.tmpdata/
+/server.log
+*.part
+*.zip
+
+# Go 本地构建缓存（DSH 沙箱下默认 %LOCALAPPDATA% 不可写，脚本会把 GOCACHE 指到仓库内）
+/.gocache/
+/.gopath/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+/.gittoken.sh

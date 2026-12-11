@@ -1,0 +1,120 @@
+# PenMods-Audiobook · 爱听书（三代词典笔听书插件）
+
+给网易有道词典笔三代 **YDP03X（800×254）** 用的有声书插件：在笔上搜索、选集、播放并离线缓存「爱听书」的有声书。
+
+- 形态：**纯 QML 插件 + 本地 Go 服务**，没有 `.so`，不依赖 zig / Qt 交叉工具链，也不需要 Hook 宿主。
+- 界面：沿用 BiliPocket 的布局语言（顶部标题栏 + 页面栈 + 深色卡片列表），按 800×254 重新排版。
+- 播放：**先下载到本地、再从本地文件播放**（单章 0.3–5MB），播放与缓存是同一条链路，断网也能听。
+
+> ⚠️ 仅供个人在自有设备上收听与本地缓存，请遵守 [itingshu.net](https://www.itingshu.net/) 的服务条款与著作权要求；本项目不提供下载导出、再分发或绕过付费/登录的功能。
+
+---
+
+## 功能
+
+| 模块 | 说明 |
+|---|---|
+| 首页 | 站点「最近更新」有声书列表，封面/书名/演播/更新集数 |
+| 搜索 | 输入关键词 → 结果列表（复用宿主输入法页；宿主不可用时回退自绘键盘） |
+| 书籍页 | 封面、书名、演播、简介、章节分页列表（每页 50 章，滚动加载） |
+| 播放页 | 章节标题、进度条、播放/暂停、上一章/下一章、缓存本章/缓存本册 |
+| 缓存管理 | 按书分组、已缓存章节、单条删除、清空、占用与剩余空间 |
+| 设置 | 音源节点 1–4、缓存上限、请求间隔、清空缓存、服务状态/日志、版本 |
+| 下拉音乐卡 | 播放时接管宿主下拉快捷面板的音乐卡片（`mediaSession`） |
+
+## 架构
+
+```
+┌─ 插件页 qml/Audiobook/ (800×254) ─┐      ┌─ server (Go, linux/arm64 静态) ─┐
+│ main.qml 页面栈 + 服务引导/看门狗   │ XHR  │ 127.0.0.1:8731                  │
+│ pages/*  Home/Search/Book/Player/  │─────►│ /api/* 搜索/书籍/章节/取址/缓存  │
+│ Player.qml MediaPlayer + 扬声器    │◄─────│ cookie 预热 + 限速 + HTML 解析   │
+└────────────────────────────────────┘      │ cache/<bookid>/<cid>.m4a        │
+        ▲ shell.startDetached(run_server.sh)  └──────────────┬─────────────────┘
+        └──────────────────────────────────────────────  itingshu.net / CDN
+```
+
+- 宿主每次打开插件都会**新建页面、返回即销毁**，所以播放器、任务轮询都放在 QML 单例（`Player.qml`）里，页面只管画面。
+- 后端除 `utls`（伪装浏览器 TLS 指纹）与 `golang.org/x/net/http2` 外不引入其他依赖；单文件静态二进制，`CGO_ENABLED=0` 交叉编译。
+- 前端接口契约见 [`docs/api-contract.md`](docs/api-contract.md)。
+
+> 为什么需要 uTLS：itingshu.net 在 Cloudflare 后面，会按 TLS 指纹（JA3/JA4）把 Go 标准库客户端判成爬虫并返回 403 `Your request was blocked.`（同一 IP 用 OpenSSL/python 客户端则正常）。所以站内请求走「伪装 Chrome 指纹的 uTLS + HTTP/2」；音频 CDN 不需要伪装，仍用标准库下载。
+
+## 目录
+
+```
+├── metadata.json            插件元数据（id=com.iting.audiobook）
+├── icon.png                 插件图标
+├── run_server.sh            启动器（QML 探测失败时拉起本地服务）
+├── qml/Audiobook/           QML 模块：main.qml / Theme / Player / Api.js / components / pages
+├── server/                  Go 服务源码（不随插件推送）
+├── scripts/                 build / verify / package / deploy / preview / make_icon
+├── docs/api-contract.md     前后端契约（唯一事实源）
+└── .github/workflows/       CI：test + 构建 + Release
+```
+
+## 构建
+
+```sh
+# 交叉编译 aarch64 静态二进制（无需 zig / Qt 工具链）
+sh scripts/build.sh                       # 产出 build/server（不污染源码目录）
+python scripts/verify_bin.py build/server # AArch64 / 静态 / 无动态依赖 / 体积
+sh scripts/package.sh                     # dist/com.iting.audiobook/ + dist/PenMods-Audiobook-v0.1.0.zip
+
+# 本机调试用（Windows 可执行，供 selftest / 离屏预览）
+sh scripts/build.sh --host                # build/server.exe
+.venv/Scripts/python.exe scripts/preview.py   # 800×254 离屏渲染 6 张页面截图 → docs/preview-*.png
+```
+
+首次构建会拉取 Go 模块（`utls`、`golang.org/x/net`）；受限环境如遇 `error obtaining VCS status`，脚本已带 `-buildvcs=false`。
+
+本地自测（真实联网，会访问 itingshu.net，注意站点有频率限制）：
+
+```sh
+cd server && go test ./...          # 解析/编码/缓存单测，离线可跑
+./server -selftest -kw 蛇小钰       # 搜索→书籍→章节→取址→下载一章 的端到端报告
+```
+
+## 部署到词典笔
+
+```sh
+scripts/deploy.sh                   # 推送到 /userdisk/PenMods/plugins/com.iting.audiobook/
+                                    # chmod、md5 校验、清 qmlcache、精确重启宿主
+scripts/deploy.sh --no-restart      # 只推不重启
+ADB="adb -s <serial>" scripts/deploy.sh
+```
+
+设备侧路径：
+
+| 用途 | 路径 |
+|---|---|
+| 插件目录 | `/userdisk/PenMods/plugins/com.iting.audiobook/` |
+| 缓存 | `/userdisk/PenMods/plugins/com.iting.audiobook/cache/` |
+| 服务日志 | `/userdisk/PenMods/plugins/com.iting.audiobook/server.log` |
+| 宿主日志 | `/userdata/applog/DictPen_*.log` |
+| 截图 | `adb shell touch /tmp/penmods_shot` |
+
+> 缓存放在插件目录内 —— **卸载插件会连缓存一起删掉**，卸载前请先在「缓存管理」里确认。
+
+## 验收清单
+
+1. `go test ./...` 全绿；`server -selftest` 输出 `ok:true` 报告（音频主机、下载字节、mvhd 时长）。
+2. `scripts/verify_bin.py server` 通过（aarch64、静态）。
+3. 离屏预览：`scripts/preview.py` 输出 800×254 页面截图，QML 无 error 级告警。
+4. 真机：日志出现 `Found plugin` → 插件列表能打开 → 搜索"蛇小钰" → 进书 → 缓存 1 章 → 断网后缓存仍在。
+5. 发声测试留给使用者本人：插件只在用户点播放时才给扬声器上电（`ubus ... {"action":"Open"}`）。
+
+## 已知限制与风险
+
+| 项 | 说明 |
+|---|---|
+| 站点接口 | 上游是私有接口（移动站 `/api/key/readplay`），随时可能改版；解析层已隔离在 `server/itingshu/`，改版只需改一处 |
+| 反爬 | 站点在 Cloudflare 后按 TLS 指纹拦 Go 标准库（403），站内请求因此走 uTLS 伪装 Chrome 指纹 + HTTP/2；默认请求间隔 1.2s，403/521 自动冷却 60s，不绕过登录/付费 |
+| 登录态 | 不实现登录；播放历史等需要登录的功能不做 |
+| 音频格式 | 章节是 m4a/AAC；若设备解码失败，可退化为「用系统播放器打开」（设置页开关） |
+| 缓存目录 | 随插件目录，卸载即删；默认上限 1GB，可在设置页调整 |
+| 二进制执行 | 依赖 `/userdisk` 允许执行（BiliPocket 的 Go 服务已在同目录验证过） |
+
+## License
+
+MIT（代码本身）。站点内容版权归原权利人所有。

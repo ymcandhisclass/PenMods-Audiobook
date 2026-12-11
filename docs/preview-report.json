@@ -1,0 +1,103 @@
+{
+  "generatedAt": "2026-12-12T00:00:37+0800",
+  "screen": "800x254",
+  "platform": "offscreen",
+  "pages": [
+    {
+      "page": "home",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-home.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=HomePage, currentPage=HomePage"
+    },
+    {
+      "page": "search",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-search.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=SearchPage, currentPage=SearchPage"
+    },
+    {
+      "page": "book",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-book.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=BookPage, currentPage=BookPage"
+    },
+    {
+      "page": "player",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-player.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=PlayerPage, currentPage=PlayerPage"
+    },
+    {
+      "page": "cache",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-cache.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=CachePage, currentPage=CachePage"
+    },
+    {
+      "page": "settings",
+      "source": "qml\\Audiobook\\main.qml",
+      "screenshot": "docs\\preview-settings.png",
+      "ok": true,
+      "loadFailed": false,
+      "errors": 0,
+      "warnings": 0,
+      "warningsNoise": 0,
+      "messages": {
+        "error": [],
+        "warning": []
+      },
+      "note": "page=SettingsPage, currentPage=SettingsPage"
+    }
+  ],
+  "summary": {
+    "pages": 6,
+    "failed": 0,
+    "errors": 0,
+    "warnings": 0
+  }
+}

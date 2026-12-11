@@ -1,5 +1,8 @@
 # PenMods-Audiobook · 爱听书（三代词典笔听书插件）
 
+[![build](https://github.com/ymcandhisclass/PenMods-Audiobook/actions/workflows/build.yml/badge.svg)](https://github.com/ymcandhisclass/PenMods-Audiobook/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/ymcandhisclass/PenMods-Audiobook)](https://github.com/ymcandhisclass/PenMods-Audiobook/releases)
+
 给网易有道词典笔三代 **YDP03X（800×254）** 用的有声书插件：在笔上搜索、选集、播放并离线缓存「爱听书」的有声书。
 
 - 形态：**纯 QML 插件 + 本地 Go 服务**，没有 `.so`，不依赖 zig / Qt 交叉工具链，也不需要 Hook 宿主。
@@ -19,7 +22,7 @@
 | 书籍页 | 封面、书名、演播、简介、章节分页列表（每页 50 章，滚动加载） |
 | 播放页 | 章节标题、进度条、播放/暂停、上一章/下一章、缓存本章/缓存本册 |
 | 缓存管理 | 按书分组、已缓存章节、单条删除、清空、占用与剩余空间 |
-| 设置 | 音源节点 1–4、缓存上限、请求间隔、清空缓存、服务状态/日志、版本 |
+| 设置 | 缓存上限、请求间隔、清空缓存、服务状态/日志、版本（「音源节点」为预留项：移动站取址接口不接受节点参数，暂时只做展示） |
 | 下拉音乐卡 | 播放时接管宿主下拉快捷面板的音乐卡片（`mediaSession`） |
 
 ## 架构
@@ -82,6 +85,23 @@ scripts/deploy.sh                   # 推送到 /userdisk/PenMods/plugins/com.it
                                     # chmod、md5 校验、清 qmlcache、精确重启宿主
 scripts/deploy.sh --no-restart      # 只推不重启
 ADB="adb -s <serial>" scripts/deploy.sh
+```
+
+## 安装
+
+**方式一：下载 Release zip**（推荐给只想用的同学）
+
+1. 到 [Releases](https://github.com/ymcandhisclass/PenMods-Audiobook/releases) 下载 `PenMods-Audiobook-v0.1.0.zip`；
+2. 解压出的顶层目录是 `com.iting.audiobook/`，整目录放到设备的 `/userdisk/PenMods/plugins/` 下
+   （adb：`adb push com.iting.audiobook /userdisk/PenMods/plugins/`）；
+3. 确认 `server` 与 `run_server.sh` 有执行权限：`adb shell "chmod 755 /userdisk/PenMods/plugins/com.iting.audiobook/server /userdisk/PenMods/plugins/com.iting.audiobook/run_server.sh"`；
+4. 清 QML 缓存并重启宿主：`adb shell "rm -rf /.cache/NeteaseYoudao/YoudaoDictPen/qmlcache/*"`，然后重启设备或在插件列表里重新进入。
+
+**方式二：本地构建后推送**
+
+```sh
+sh scripts/build.sh && sh scripts/package.sh        # 或直接
+sh scripts/deploy.sh                                # adb 推送 + chmod + md5 校验 + 清 qmlcache + 精确重启宿主
 ```
 
 设备侧路径：

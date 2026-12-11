@@ -1,0 +1,70 @@
+{
+  "_note": "真实抓包固件（2026-12-11）。audioUrl 的 sign 已脱敏，仅用于结构测试。",
+  "meta": {
+    "_b": "udLoAc",
+    "_p": "UCuaOsAd",
+    "_c": "a645c_30811_994e7_391b7_1c5d40"
+  },
+  "request_body_obj": {
+    "novelid": "udLoAc",
+    "chapterid": "UCuaOsAd",
+    "type": 2,
+    "salt": "a645c_30811_994e7_391b7_1c5d40"
+  },
+  "request_encodedData": "JTdCJTIybm92ZWxpZCUyMiUzQSUyMnVkTG9BYyUyMiUyQyUyMmNoYXB0ZXJpZCUyMiUzQSUyMlVDdWFPc0FkJTIyJTJDJTIydHlwZSUyMiUzQTIlMkMlMjJzYWx0JTIyJTNBJTIyYTY0NWNfMzA4MTFfOTk0ZTdfMzkxYjdfMWM1ZDQwJTIyJTdE",
+  "request_headers": {
+    "Content-Type": "application/json",
+    "sign": "a645c_30811_994e7_391b7_1c5d40"
+  },
+  "response_status": 200,
+  "response": {
+    "status": 200,
+    "is_Whoiws": false,
+    "audioUrl": "https://mp3hs.audio3.top/audios/儿童故事/蛇小钰之天青破晓_奇喵君故事20240503/0001.m4a?sign=1797004428_Um1frZfNE0iqUQtZG3xHaEwflu2pqyBqCDzAoE0poMI%3D",
+    "sign": "4924e_30331_9b8a7_832b7_145eee",
+    "name": "5月1日,和蛇小钰一起寻找迷雾中的真相!",
+    "markadd": "/user/mark/add.html?novelid=31402&chapterid=1",
+    "utime": "2024-05-03 02:07:53",
+    "sitename": "听一生",
+    "simelist": "<li class=\"active\"><a href=\"javascript:void(0);\">（一）·听一生</a></li>",
+    "simenum": 1,
+    "ourl": "/play/31402_1_204803.html",
+    "info": {
+      "preinfo": {
+        "id": 0,
+        "name": "没有了",
+        "url": "/youshengxiaoshuo/31402/"
+      },
+      "nextinfo": {
+        "id": "UCuaOsAe",
+        "name": "青蛇玉佩篇_第1集_噬幻兽",
+        "url": "/play/31402_1_204804.html"
+      }
+    }
+  },
+  "response_redacted": {
+    "status": 200,
+    "is_Whoiws": false,
+    "audioUrl": "https://mp3hs.audio3.top/audios/儿童故事/蛇小钰之天青破晓_奇喵君故事20240503/0001.m4a?sign=REDACTED",
+    "sign": "4924e_30331_9b8a7_832b7_145eee",
+    "name": "5月1日,和蛇小钰一起寻找迷雾中的真相!",
+    "markadd": "/user/mark/add.html?novelid=31402&chapterid=1",
+    "utime": "2024-05-03 02:07:53",
+    "sitename": "听一生",
+    "simelist": "<li class=\"active\"><a href=\"javascript:void(0);\">（一）·听一生</a></li>",
+    "simenum": 1,
+    "ourl": "/play/31402_1_204803.html",
+    "info": {
+      "preinfo": {
+        "id": 0,
+        "name": "没有了",
+        "url": "/youshengxiaoshuo/31402/"
+      },
+      "nextinfo": {
+        "id": "UCuaOsAe",
+        "name": "青蛇玉佩篇_第1集_噬幻兽",
+        "url": "/play/31402_1_204804.html"
+      }
+    }
+  }
+}

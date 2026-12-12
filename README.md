@@ -116,13 +116,34 @@ sh scripts/deploy.sh                                # adb 推送 + chmod + md5 �
 
 > 缓存放在插件目录内 —— **卸载插件会连缓存一起删掉**，卸载前请先在「缓存管理」里确认。
 
+## 截图（真机 800×254）
+
+![真机首页](docs/device-plugin-home.png)
+
+> 上方是词典笔上真实运行的界面：4 张卡片来自站点「最近更新」，封面走 `/api/cover` 代理。
+> 更多页面（搜索/书籍/播放/缓存/设置）见 `docs/preview-*.png`（PyQt5 离屏渲染，同尺寸）。
+
 ## 验收清单
 
 1. `go test ./...` 全绿；`server -selftest` 输出 `ok:true` 报告（音频主机、下载字节、mvhd 时长）。
-2. `scripts/verify_bin.py server` 通过（aarch64、静态）。
+2. `scripts/verify_bin.py build/server` 通过（aarch64、静态、无动态依赖）。
 3. 离屏预览：`scripts/preview.py` 输出 800×254 页面截图，QML 无 error 级告警。
 4. 真机：日志出现 `Found plugin` → 插件列表能打开 → 搜索"蛇小钰" → 进书 → 缓存 1 章 → 断网后缓存仍在。
 5. 发声测试留给使用者本人：插件只在用户点播放时才给扬声器上电（`ubus ... {"action":"Open"}`）。
+
+### 已完成的验收记录（2026-12-12）
+
+| 项 | 结果 |
+|---|---|
+| 离线单测 | `go vet ./...` 干净；`go test ./... -count=1` 三个包全绿（36 条用例，含 `-race`） |
+| 交叉编译 | `build/server` **8,519,842 B**，`verify_bin.py` PASS（AArch64 / 无 PT_INTERP / 无 DT_NEEDED / 已 strip） |
+| 宿主自测 | `-selftest -kw 蛇小钰` → `ok:true`：搜索 2 条 → 书籍 31402 → 19 页 50 章 → readplay → 下载 275,858 B / 84.1s |
+| 离屏渲染 | 6 页 800×254，`errors=0 warnings=0`（`docs/preview-*.png`） |
+| **真机（词典笔）** | 宿主日志 `Found plugin: 爱听书 (ID: com.iting.audiobook, Enabled: true)`；设备上直接跑 `./server -selftest` → `ok:true`（275,858 B）；打开插件页面真实渲染出首页 4 本书与封面（见上图），`server.log` 记录 `/api/home`、`/api/cover`、`/api/cache`、`/api/settings`、`/health` 全部 200 |
+| 发声 | **全程未做**：未点播放、未调用 `ubus … Open`，仅验证页面与下载链路 |
+
+> 首次打开时站点可能因前序请求处于 60s 冷却而先返回 `403`，插件会显示提示并在冷却后自动重试——这是上游限流，不是插件故障。
+
 
 ## 已知限制与风险
 

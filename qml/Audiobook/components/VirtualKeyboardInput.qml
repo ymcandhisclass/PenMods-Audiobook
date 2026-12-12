@@ -2,15 +2,16 @@ import QtQuick 2.12
 import ".."
 
 // 虚拟键盘输入层
-// 1) 优先动态加载宿主原生输入页：qrc:/qml/YInputPage.qml，失败再 qrc:/qml/input/YInputPage.qml
-//    （不能静态 import qrc，否则离屏预览直接编译失败）
-// 2) 两者都拿不到（开发机/PyQt5 离屏）时用自绘 ASCII 键盘兜底
+// 1) 真机：运行时动态创建 components/HostKeyboard.qml（根节点为宿主原生 YPagePopHelper，
+//    YInputPage 走 incubateObject(containerItem) 才能正常显示）——照抄 BiliPocket 真机实现。
+//    不能静态 import qrc，HostKeyboard.qml 也不进 qmldir，否则离屏预览加载失败。
+// 2) 开发机/离屏（无宿主 qrc:/qml/commons）：创建失败 → fallback，显示自绘 ASCII 键盘。
 Item {
     id: kb
 
     property string title: "输入"
     property string text: ""
-    property var hostPage: null
+    property var hostKeyboard: null
     property bool fallback: true
 
     signal accepted(string value)
@@ -267,56 +268,90 @@ Item {
         }
     }
 
-    // ---------------- 宿主输入页（可选） ----------------
-    function _tryHost() {
-        var urls = ["qrc:/qml/YInputPage.qml", "qrc:/qml/input/YInputPage.qml"]
-        for (var i = 0; i < urls.length; i++) {
-            var comp = null
-            try {
-                comp = Qt.createComponent(urls[i])
-            } catch (e) {
-                comp = null
-            }
-            if (!comp || comp.status !== Component.Ready) continue
+    // ---------------- 宿主原生输入页（运行时动态创建 HostKeyboard.qml） ----------------
+    // HostKeyboard 根节点是 YPagePopHelper（qrc:/qml/commons），YInputPage 用
+    // incubateObject(helper.containerItem) 孵到容器里，再 enterText + show。
+    // 开发机没有 qrc:/qml/commons → 创建失败 → 回退自绘 ASCII 键盘。
+    function _shortError(s) {
+        var t = "" + s
+        return t.length > 200 ? t.substring(0, 200) : t
+    }
 
-            var obj = null
-            try {
-                obj = comp.createObject(kb)
-            } catch (e2) {
-                obj = null
-            }
-            if (!obj) continue
+    function _openHost() {
+        // 先隐藏自绘键盘，避免宿主输入页和 ASCII 两层同时显示
+        fallback = false
+        if (hostKeyboard) return
 
-            // 宿主输入页接口未知：只有暴露 accepted 信号才接管，否则销毁并走自绘兜底，
-            // 避免出现一个无法回传文字、也关不掉的空壳页面。
-            var hasAccepted = false
-            try { hasAccepted = (obj.accepted !== undefined) } catch (eA) { hasAccepted = false }
-            if (!hasAccepted) {
-                try { obj.destroy() } catch (eD) {}
-                continue
-            }
-
-            hostPage = obj
-            fallback = false
-            try {
-                obj.width = kb.width
-                obj.height = kb.height
-                obj.x = 0
-                obj.y = 0
-                obj.visible = true
-            } catch (e3) {}
-            // 宿主输入页接口未知：有 accepted/cancelled 信号就桥接，没有就保持原生行为
-            try {
-                obj.accepted.connect(function (value) { kb.accepted("" + value) })
-            } catch (e4) {}
-            try {
-                if (obj.cancelled !== undefined) {
-                    obj.cancelled.connect(function () { kb.cancelled() })
-                }
-            } catch (e5) {}
+        var comp = null
+        try {
+            comp = Qt.createComponent("HostKeyboard.qml")
+        } catch (e) {
+            comp = null
+        }
+        if (!comp) {
+            console.error("HostKeyboard: createComponent 抛异常，回退自绘键盘")
+            fallback = true
             return
         }
-        fallback = true
+        if (comp.status === Component.Error) {
+            console.error("HostKeyboard: 创建失败，回退自绘键盘: " + _shortError(comp.errorString()))
+            fallback = true
+            return
+        }
+
+        var incubator = null
+        try {
+            incubator = comp.incubateObject(kb)
+        } catch (e2) {
+            incubator = null
+        }
+        if (!incubator) {
+            console.error("HostKeyboard: incubateObject 失败，回退自绘键盘")
+            fallback = true
+            return
+        }
+
+        if (incubator.status === Component.Ready) {
+            _hostCreated(incubator.object)
+        } else {
+            incubator.onStatusChanged = function (status) {
+                if (status === Component.Ready) {
+                    kb._hostCreated(incubator.object)
+                } else if (status === Component.Error) {
+                    console.error("HostKeyboard: 孵化失败，回退自绘键盘: "
+                                  + _shortError(comp.errorString()))
+                    kb.fallback = true
+                }
+            }
+        }
+    }
+
+    function _hostCreated(obj) {
+        hostKeyboard = obj
+        fallback = false
+        try {
+            obj.accepted.connect(function (content) { kb.accepted("" + content) })
+            obj.dismissed.connect(function () { kb.cancelled() })
+            if (obj.open) obj.open(kb.text)
+        } catch (e) {
+            console.error("HostKeyboard: 初始化失败，回退自绘键盘: " + _shortError(e))
+            fallback = true
+        }
+    }
+
+    function _closeHost() {
+        if (!hostKeyboard) return
+        var obj = hostKeyboard
+        hostKeyboard = null
+        // 信号处理里可能同步触发关闭（如 accepted→页面隐藏），延后销毁避免毁掉正在发信号的对象
+        Qt.callLater(function () {
+            try { obj.destroy() } catch (e) {}
+        })
+    }
+
+    onVisibleChanged: {
+        if (visible) _openHost()
+        else _closeHost()
     }
 
     function _append(ch) {
@@ -328,5 +363,7 @@ Item {
         if (text.length > 0) text = text.substring(0, text.length - 1)
     }
 
-    Component.onCompleted: _tryHost()
+    Component.onCompleted: {
+        if (visible) _openHost()
+    }
 }

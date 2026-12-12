@@ -62,7 +62,7 @@
 # 交叉编译 aarch64 静态二进制（无需 zig / Qt 工具链）
 sh scripts/build.sh                       # 产出 build/server（不污染源码目录）
 python scripts/verify_bin.py build/server # AArch64 / 静态 / 无动态依赖 / 体积
-sh scripts/package.sh                     # dist/com.iting.audiobook/ + dist/PenMods-Audiobook-v0.1.0.zip
+sh scripts/package.sh                     # dist/com.iting.audiobook/ + dist/PenMods-Audiobook-v0.1.1.zip
 
 # 本机调试用（Windows 可执行，供 selftest / 离屏预览）
 sh scripts/build.sh --host                # build/server.exe
@@ -91,7 +91,7 @@ ADB="adb -s <serial>" scripts/deploy.sh
 
 **方式一：下载 Release zip**（推荐给只想用的同学）
 
-1. 到 [Releases](https://github.com/ymcandhisclass/PenMods-Audiobook/releases) 下载 `PenMods-Audiobook-v0.1.0.zip`；
+1. 到 [Releases](https://github.com/ymcandhisclass/PenMods-Audiobook/releases) 下载 `PenMods-Audiobook-v0.1.1.zip`；
 2. 解压出的顶层目录是 `com.iting.audiobook/`，整目录放到设备的 `/userdisk/PenMods/plugins/` 下
    （adb：`adb push com.iting.audiobook /userdisk/PenMods/plugins/`）；
 3. 确认 `server` 与 `run_server.sh` 有执行权限：`adb shell "chmod 755 /userdisk/PenMods/plugins/com.iting.audiobook/server /userdisk/PenMods/plugins/com.iting.audiobook/run_server.sh"`；

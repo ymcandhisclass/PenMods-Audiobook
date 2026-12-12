@@ -1,7 +1,7 @@
 {
     "id": "com.iting.audiobook",
     "name": "爱听书",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "author": "ymcandhisclass",
     "description": "爱听书有声书客户端：搜索、章节播放与离线缓存，适配三代 800×254",
     "icon": "file:///userdisk/PenMods/plugins/com.iting.audiobook/icon.png",

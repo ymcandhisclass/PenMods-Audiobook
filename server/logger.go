@@ -10,7 +10,7 @@ import (
 )
 
 // version 是插件版本，/health 与 /api/settings 都会带上。
-const version = "0.1.0"
+const version = "0.1.1"
 
 // logger 追加写 <data>/server.log。
 // 契约要求日志写文件、**不要**写 stdout 管道（宿主重启后管道断开会让 Go 因 SIGPIPE 静默退出）。

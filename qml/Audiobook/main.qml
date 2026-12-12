@@ -25,6 +25,8 @@ Rectangle {
     property string currentPage: "HomePage"
     property var pageParams: ({})
     property var pageStack: []
+    // 当前页实例（调试/自测读取用）
+    readonly property var pageItem: pageLoader.item
     property int slideDir: 1
 
     property bool serverReady: false
@@ -68,9 +70,21 @@ Rectangle {
 
     function _loadPage(page, params, direction) {
         currentPage = page
-        pageParams = params
+        pageParams = params || ({})
         slideDir = direction
-        pageLoader.source = "pages/" + page + ".qml"
+        var url = Qt.resolvedUrl("pages/" + page + ".qml")
+        var injected = false
+        try {
+            // Qt 5.15：setSource(url, properties) 在页面 Component.onCompleted 之前注入初始属性。
+            // 页面统一由 onLoaded 里的 start() 启动，所以即使这里退化也只是多一层保障。
+            pageLoader.setSource(url, { "params": pageParams })
+            injected = true
+        } catch (e) {
+            injected = false
+        }
+        if (!injected) {
+            pageLoader.source = url
+        }
     }
 
     function _updateTheme() {
@@ -260,9 +274,13 @@ Rectangle {
         onLoaded: {
             var it = item
             if (it) {
+                // 页面这里才启动：params 一定已就绪（setSource 注入失败时也能兜住）
                 try {
                     if (typeof it.params !== "undefined") it.params = root.pageParams
                 } catch (e) {}
+                try {
+                    if (typeof it.start === "function") it.start()
+                } catch (e2) {}
             }
             pageLoader.animating = false
             pageLoader.x = root.slideDir * 36 * Theme.s

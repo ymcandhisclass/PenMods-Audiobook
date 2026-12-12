@@ -52,7 +52,7 @@ type CacheItem = {
 
 | # | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|---|
-| 1 | GET | `/health` | — | `{"ok":true,"version":"0.1.1","pid":123,"uptime":12}` |
+| 1 | GET | `/health` | — | `{"ok":true,"version":"0.1.2","pid":123,"uptime":12}` |
 | 2 | GET | `/api/home` | — | `{"ok":true,"books":[Book]}` 最近更新（≤20 条） |
 | 3 | GET | `/api/search?kw=蛇小钰&page=1` | kw 必填（UTF-8 已 URL 编码） | `{"ok":true,"kw":"…","page":1,"books":[Book]}`；**无结果时 `books: []` 且 ok:true** |
 | 4 | GET | `/api/book?id=31402&page=1` | id 数字；page 从 1 起 | `{"ok":true,"book":Book,"chapters":[Chapter],"page":1,"totalPages":19}` |
@@ -62,7 +62,7 @@ type CacheItem = {
 | 8 | GET | `/api/cache/task?id=t1` | — | `{"ok":true,"task":{"id":"t1","state":"running\|done\|error","received":0,"total":275858,"error":""}}` |
 | 9 | POST | `/api/cache/delete` | `{"bookid":"…","cid":"…"}` 单章 / `{"bookid":"…"}` 整册 / `{"all":true}` 全部 | `{"ok":true,"deleted":3}` |
 | 10 | GET | `/api/cover?u=<urlencoded>` | 图片绝对 URL | 图片二进制（非 JSON） |
-| 11 | GET | `/api/settings` | — | `{"ok":true,"settings":{"node":1,"cacheLimitMB":1024,"requestIntervalMs":1200,"version":"0.1.1","siteStatus":"ok"}}` |
+| 11 | GET | `/api/settings` | — | `{"ok":true,"settings":{"node":1,"cacheLimitMB":1024,"requestIntervalMs":1200,"version":"0.1.2","siteStatus":"ok"}}` |
 | 12 | POST | `/api/settings` | `{"node":1..4,"cacheLimitMB":256..8192,"requestIntervalMs":500..5000}`（字段可缺省） | `{"ok":true,"settings":{…}}` |
 
 ## 上游调用（服务端内部，已实测）

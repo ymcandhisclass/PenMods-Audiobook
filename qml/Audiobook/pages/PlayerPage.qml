@@ -103,9 +103,17 @@ Item {
         return ""
     }
 
+    property bool _started: false
+
+    function start() {
+        if (_started) return
+        _started = true
+        bootstrapPreview()
+    }
+
     Component.onCompleted: {
         if (Theme.screenH === Theme.designH) Theme.sync(width, height)
-        bootstrapPreview()
+        start()
     }
 
     TitleBar {

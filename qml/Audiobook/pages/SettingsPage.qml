@@ -100,9 +100,17 @@ Item {
         onTriggered: page.pendingClear = false
     }
 
+    property bool _started: false
+
+    function start() {
+        if (_started) return
+        _started = true
+        load()
+    }
+
     Component.onCompleted: {
         if (Theme.screenH === Theme.designH) Theme.sync(width, height)
-        load()
+        start()
     }
 
     TitleBar {

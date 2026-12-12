@@ -19,27 +19,47 @@ Item {
     property bool loadingMore: false
     property string errorText: ""
 
+    // 仅离屏预览直接加载本页时允许用样例数据；真机路径 params.book 一定有值
+    property bool previewMode: false
+    property bool _started: false
+
+    // 由 main.qml 的 Loader.onLoaded 在 params 就绪后调用（Component.onCompleted 里不自启动）
+    function start() {
+        if (_started) return
+        _started = true
+        bootstrap()
+    }
+
     function bootstrap() {
-        if (params && params.book) {
-            page.book = params.book
+        if (page.params && page.params.book) {
+            page.book = page.params.book
             page.loadPage(1, false)
             return
         }
-        // 直接加载本页（离屏预览）时兜底取首页第一本书
-        page.loading = true
-        Api.home().then(function (res) {
-            var list = res.books || []
-            if (list.length === 0) {
+        if (page.previewMode) {
+            // 离屏预览兜底：取首页第一本做展示
+            page.loading = true
+            Api.home().then(function (res) {
+                var list = res.books || []
+                if (list.length === 0) {
+                    page.loading = false
+                    page.errorText = "暂无书籍数据"
+                    return
+                }
+                page.book = list[0]
+                page.loadPage(1, false)
+            }).catch(function (err) {
                 page.loading = false
-                page.errorText = "暂无书籍数据"
-                return
-            }
-            page.book = list[0]
-            page.loadPage(1, false)
-        }).catch(function (err) {
-            page.loading = false
-            page.errorText = err.message || "加载失败"
-        })
+                page.errorText = err.message || "加载失败"
+            })
+            return
+        }
+        page.loading = false
+        page.errorText = "未选择书籍"
+    }
+
+    onPreviewModeChanged: {
+        if (previewMode) start()
     }
 
     function loadPage(p, append) {
@@ -71,7 +91,7 @@ Item {
 
     Component.onCompleted: {
         if (Theme.screenH === Theme.designH) Theme.sync(width, height)
-        bootstrap()
+        // 不在 onCompleted 自启动：等 main.qml 的 Loader.onLoaded 赋好 params 再 start()
     }
 
     // 缓存状态变化时刷新列表 delegates

@@ -28,9 +28,18 @@ Item {
         })
     }
 
+    property bool _started: false
+
+    // main.qml 的 Loader.onLoaded 也会调用（幂等）
+    function start() {
+        if (_started) return
+        _started = true
+        load()
+    }
+
     Component.onCompleted: {
         if (Theme.screenH === Theme.designH) Theme.sync(width, height)
-        load()
+        start()
     }
 
     TitleBar {

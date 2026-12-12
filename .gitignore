@@ -5,7 +5,7 @@
 /server.exe
 /cache/
 /run/
-/.tmpdata/
+/.tmpdata*/
 /server.log
 *.part
 *.zip

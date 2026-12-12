@@ -83,6 +83,14 @@ func (c *Client) Audio(ctx context.Context, playURL string) (Audio, error) {
 		}
 		pm, perr := ParsePlayMeta(string(body))
 		c.setLastPlay(body)
+		if herr := HintError(string(body)); herr != nil {
+			lastErr = herr
+			if attempt == 0 && (IsCode(herr, "WAF") || IsCode(herr, "RATE")) {
+				c.logf("播放页返回提示页（%v），冷却后重试一次", herr)
+				continue
+			}
+			return Audio{}, herr
+		}
 		if perr != nil {
 			c.logf("播放页缺少 meta（页面 %d 字节）: %s", len(body), MetaDebug(string(body), 400))
 			return Audio{}, newError("PARSE", "播放页缺少 _b/_p/_c 参数（站点可能改版或被拦截）")

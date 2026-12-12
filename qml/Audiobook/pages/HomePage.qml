@@ -142,27 +142,15 @@ Item {
                     title: modelData.title || ""
                 }
 
+                // 演播固定贴卡片底部，标题占剩余空间（最多两行），避免标题两行把演播挤出去
                 Text {
-                    id: tTitle
+                    id: tAuthor
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.leftMargin: Theme.spacingSmall
                     anchors.rightMargin: Theme.spacingSmall
-                    anchors.top: cimg.bottom
-                    anchors.topMargin: Theme.spacingTiny
-                    text: modelData.title || ""
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSmall
-                    elide: Text.ElideRight
-                    maximumLineCount: 2
-                    wrapMode: Text.Wrap
-                }
-
-                Text {
-                    anchors.left: tTitle.left
-                    anchors.right: tTitle.right
-                    anchors.top: tTitle.bottom
-                    anchors.topMargin: Theme.spacingTiny
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: Theme.spacingSmall
                     text: modelData.author || ""
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontTiny
@@ -170,8 +158,25 @@ Item {
                 }
 
                 Text {
-                    anchors.left: tTitle.left
-                    anchors.right: tTitle.right
+                    id: tTitle
+                    anchors.left: tAuthor.left
+                    anchors.right: tAuthor.right
+                    anchors.top: cimg.bottom
+                    anchors.topMargin: Theme.spacingTiny
+                    anchors.bottom: tAuthor.top
+                    anchors.bottomMargin: Theme.spacingTiny
+                    text: modelData.title || ""
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSmall
+                    elide: Text.ElideRight
+                    maximumLineCount: 2
+                    wrapMode: Text.Wrap
+                    verticalAlignment: Text.AlignTop
+                }
+
+                Text {
+                    anchors.left: cimg.left
+                    anchors.right: cimg.right
                     anchors.bottom: cimg.bottom
                     anchors.bottomMargin: Theme.spacingTiny
                     text: modelData.episodes || ""

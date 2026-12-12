@@ -1,0 +1,7 @@
+2026-12-12 21:20:16.390 server 启动: version=0.1.0 addr=127.0.0.1:18732 data=D:\desktop\工具\itingdownloader\penmods-ydp03x\plugins\com.iting.audiobook\.tmpdata2 pid=4408
+2026-12-12 21:20:20.323 cookie 预热完成（2 个 cookie: visitor_id,server_session_0cd26504）
+2026-12-12 21:20:22.639 移动站 cookie 预热完成（2 个）
+2026-12-12 21:22:35.916 GET /api/search?kw=huyisi 200 1.03s 127.0.0.1:3854
+2026-12-12 21:22:36.876 GET /api/search?kw=%E8%9B%87%E5%B0%8F%E9%92%B0 200 951ms 127.0.0.1:3855
+2026-12-12 21:24:35.082 播放页 meta: _b="udLoAc" _p="UCuaOsAd" _c="4a78e_90b69_98d67_6e817_1e9cc1"（页面共 1 个 _c）
+2026-12-12 21:24:35.860 GET /api/audio?url=%2Fplay%2F31402_1_204803.html 200 2.271s 127.0.0.1:2787

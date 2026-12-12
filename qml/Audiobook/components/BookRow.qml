@@ -35,6 +35,8 @@ Item {
         anchors.right: episodesText.left
         anchors.rightMargin: Theme.spacingSmall
         anchors.top: cov.top
+        height: Theme.fontBody * 1.4
+        verticalAlignment: Text.AlignVCenter
         text: row.book ? ("" + row.book.title) : ""
         color: Theme.text
         font.pixelSize: Theme.fontBody

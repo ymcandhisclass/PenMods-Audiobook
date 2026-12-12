@@ -336,15 +336,9 @@ func (c *Client) Search(ctx context.Context, kw string) ([]Book, error) {
 	if err != nil {
 		return nil, err
 	}
-	books := ParseSearchResults(string(body))
-	if len(books) == 0 {
-		// 没有结果和解析失败要区分开：页面里没有任何书籍链接才算“无结果”。
-		if strings.Contains(string(body), "/youshengxiaoshuo/") {
-			return nil, ErrParse
-		}
-		return []Book{}, nil
-	}
-	return books, nil
+	// 无结果时站点返回的是“友情提示信息”页 → 空列表；
+	// “搜索过于频繁/访问受限”提示页 → RATE / WAF（error 带页面提示文字）。
+	return ParseSearchResponse(string(body))
 }
 
 // Home 抓首页的最近更新卡片。
@@ -354,6 +348,9 @@ func (c *Client) Home(ctx context.Context) ([]Book, error) {
 		return nil, err
 	}
 	books := ParseHomeBooks(string(body), 20)
+	if err := HintError(string(body)); err != nil {
+		return nil, err
+	}
 	if len(books) == 0 {
 		return nil, ErrParse
 	}
@@ -374,6 +371,9 @@ func (c *Client) Book(ctx context.Context, bookid string, page int) (Book, []Cha
 	if err != nil {
 		return Book{}, nil, 0, err
 	}
+	if herr := HintError(string(body)); herr != nil {
+		return Book{}, nil, 0, herr
+	}
 	book, chaptersPath := ParseBookDetail(string(body), bookid)
 	if book.Title == "" && chaptersPath == "" {
 		return Book{}, nil, 0, ErrParse
@@ -393,6 +393,9 @@ func (c *Client) Book(ctx context.Context, bookid string, page int) (Book, []Cha
 	listBody, err := c.get(ctx, listURL, false, detailURL)
 	if err != nil {
 		return Book{}, nil, 0, err
+	}
+	if herr := HintError(string(listBody)); herr != nil {
+		return Book{}, nil, 0, herr
 	}
 	chapters, totalPages := ParseChaptersPage(string(listBody), page)
 	if len(chapters) == 0 {

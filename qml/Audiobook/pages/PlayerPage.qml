@@ -84,15 +84,22 @@ Item {
     }
 
     function statusLine() {
-        if (Player.playState === "downloading") {
-            return "下载中 " + Math.round(Player.downloadProgress * 100) + "%"
+        var st = Player.playState
+        if (st === "resolving") return Player.statusText !== "" ? Player.statusText : "正在解析音频…"
+        if (st === "buffering") return Player.statusText !== "" ? Player.statusText : "缓冲中…"
+        if (st === "downloading") {
+            return (Player.streamFallback ? "流式不可用，" : "")
+                   + "下载中 " + Math.round(Player.downloadProgress * 100) + "%"
         }
-        if (Player.playState === "loading") return Player.statusText
-        if (Player.playState === "error") return Player.errorText
-        if (Player.playState === "paused") return "已暂停"
-        if (Player.playState === "playing") return "正在播放"
+        if (st === "loading") return Player.statusText
+        if (st === "error") return Player.errorText
+        if (st === "paused") return "已暂停"
+        if (st === "playing") {
+            if (Player.playSource === "stream") return "正在播放 · 流式（边听边缓冲）"
+            return Player.streamFallback ? "正在播放 · 已切换缓存" : "正在播放 · 本地缓存"
+        }
         if (page.previewError !== "") return page.previewError
-        if (page.previewChapter) return "点击播放开始（首次播放会先下载本章）"
+        if (page.previewChapter) return "点击播放开始（流式播放，边听边缓冲）"
         return ""
     }
 
@@ -143,13 +150,36 @@ Item {
         Text {
             id: chapterText
             anchors.left: titleText.left
-            anchors.right: titleText.right
+            anchors.right: sourceBadge.left
+            anchors.rightMargin: Theme.spacingSmall
             anchors.top: titleText.bottom
             anchors.topMargin: Theme.spacingTiny
             text: page.viewChapterTitle
             color: Theme.primary
             font.pixelSize: Theme.fontBody
             elide: Text.ElideRight
+        }
+
+        // 音源角标：流式 / 已缓存（回退到缓存时显示「已缓存」）
+        Rectangle {
+            id: sourceBadge
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.spacingLarge
+            anchors.verticalCenter: chapterText.verticalCenter
+            visible: Player.playSource !== ""
+            width: Player.playSource !== ""
+                   ? (sourceBadgeText.implicitWidth + 2 * Theme.spacingSmall) : 0
+            height: Math.max(16 * Theme.s, 13 * Theme.s)
+            radius: height / 2
+            color: Player.playSource === "stream" ? Theme.primaryDim : Theme.success
+
+            Text {
+                id: sourceBadgeText
+                anchors.centerIn: parent
+                text: Player.playSource === "stream" ? "流式" : "已缓存"
+                color: "#FFFFFF"
+                font.pixelSize: Theme.fontTiny
+            }
         }
 
         Text {
@@ -259,7 +289,10 @@ Item {
                     color: maPlay.pressed ? Theme.primaryDim : Theme.primary
                     Text {
                         anchors.centerIn: parent
-                        text: Player.playState === "playing" ? "暂停" : (Player.playState === "downloading" ? "下载中" : "播放")
+                        text: Player.playState === "playing" ? "暂停"
+                              : (Player.playState === "buffering" ? "缓冲中"
+                              : (Player.playState === "resolving" ? "解析中"
+                              : (Player.playState === "downloading" ? "下载中" : "播放")))
                         color: "#FFFFFF"
                         font.pixelSize: Theme.fontBody
                         font.bold: true

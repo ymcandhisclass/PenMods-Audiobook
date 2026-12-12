@@ -24,6 +24,7 @@ type fakeClient struct {
 
 	homeBooks   []itingshu.Book
 	searchBooks []itingshu.Book
+	searchErr   error
 	book        itingshu.Book
 	chapters    []itingshu.Chapter
 	totalPages  int
@@ -46,6 +47,9 @@ func (f *fakeClient) Search(_ context.Context, _ string) ([]itingshu.Book, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.searchCalls++
+	if f.searchErr != nil {
+		return nil, f.searchErr
+	}
 	return f.searchBooks, nil
 }
 
@@ -286,6 +290,38 @@ func TestAudioEnvelope(t *testing.T) {
 	if next["url"] != "/play/31402_1_204804.html" || next["cid"] != "204804" {
 		t.Fatalf("next = %v", next)
 	}
+	// 流式播放相关字段：audioUrl 可直接当媒体源；未缓存时 bytes/durationMs 为 0。
+	if m["streamable"] != true {
+		t.Fatalf("streamable = %v, want true", m["streamable"])
+	}
+	if m["bytes"].(float64) != 0 || m["durationMs"].(float64) != 0 || m["cached"] != false {
+		t.Fatalf("未缓存时 bytes/durationMs/cached = %v/%v/%v", m["bytes"], m["durationMs"], m["cached"])
+	}
+}
+
+// 已缓存的章节：/api/audio 应带上真实 bytes/durationMs 并标 cached=true（不额外请求 CDN）。
+func TestAudioEnvelopeWithCachedChapter(t *testing.T) {
+	fc := &fakeClient{audio: itingshu.Audio{
+		AudioURL: "https://mp3hs.audio3.top/audios/x.m4a?sign=1_abc",
+		Name:     "第1集",
+		Next:     itingshu.Next{URL: "/play/31402_1_204804.html", CID: "204804"},
+	}}
+	app, ts, _ := newTestApp(t, fc)
+	if err := app.cache.Add(cache.Item{
+		BookID: "31402", CID: "204803",
+		Path:      filepath.Join(app.cache.Dir(), "31402", "204803.m4a"),
+		SizeBytes: 275858, DurationMs: 84103,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := doGet(t, ts, "/api/audio?url=%2Fplay%2F31402_1_204803.html")
+	m := envelope(t, body)
+	if m["cached"] != true {
+		t.Fatalf("cached = %v", m["cached"])
+	}
+	if m["bytes"].(float64) != 275858 || m["durationMs"].(float64) != 84103 {
+		t.Fatalf("bytes/durationMs = %v/%v", m["bytes"], m["durationMs"])
+	}
 }
 
 func TestCoverProxyAndMemoryCache(t *testing.T) {
@@ -462,6 +498,20 @@ func TestCacheAddRunsTaskAsync(t *testing.T) {
 	_, body = doGet(t, ts, "/api/cache/task?id="+id2)
 	if st := envelope(t, body)["task"].(map[string]any)["state"]; st != "done" {
 		t.Fatalf("已缓存章节应直接 done，实际 %v", st)
+	}
+}
+
+// 普通 error（例如 itingshu.ErrParse）必须映射成契约里的 PARSE，而不是 INTERNAL。
+func TestParseErrorMapsToPARSE(t *testing.T) {
+	fc := &fakeClient{searchErr: itingshu.ErrParse}
+	_, ts, _ := newTestApp(t, fc)
+	code, body := doGet(t, ts, "/api/search?kw=huyisi")
+	if code != http.StatusOK {
+		t.Fatalf("HTTP = %d", code)
+	}
+	m := envelope(t, body)
+	if m["ok"] != false || m["code"] != "PARSE" {
+		t.Fatalf("ErrParse 应映射成 PARSE: %v", m)
 	}
 }
 

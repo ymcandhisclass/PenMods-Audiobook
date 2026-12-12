@@ -3,6 +3,7 @@ package itingshu
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -304,6 +305,120 @@ func TestParseReadPlayResponseStripsBOM(t *testing.T) {
 	}
 	if audio.Next.CID != "204804" {
 		t.Fatalf("next.cid = %q", audio.Next.CID)
+	}
+}
+
+// 搜索无结果时站点返回“友情提示信息”页：必须是空列表 + nil，而不是 PARSE 错误。
+func TestParseSearchResponseHintNone(t *testing.T) {
+	books, err := ParseSearchResponse(readFixture(t, "search_hint_none.html"))
+	if err != nil {
+		t.Fatalf("无结果提示页不应报错: %v", err)
+	}
+	if len(books) != 0 {
+		t.Fatalf("无结果提示页应返回空列表，实际 %d 条", len(books))
+	}
+}
+
+// 构造「搜索过于频繁」提示页：必须映射成 RATE，error 里带页面提示文字。
+func TestParseSearchResponseRateHint(t *testing.T) {
+	html := `<html><head><title>爱听书 友情提示信息</title></head><body>` +
+		`<div class = "ts_div"><h2>爱听书失败提示</h2>` +
+		`<p class = "error">搜索过于频繁，请稍后再试！</p></div></body></html>`
+	_, err := ParseSearchResponse(html)
+	if err == nil {
+		t.Fatal("频繁提示页应返回错误")
+	}
+	var ie *Error
+	if !errors.As(err, &ie) {
+		t.Fatalf("错误类型 = %T", err)
+	}
+	if ie.Code != "RATE" {
+		t.Fatalf("code = %q, want RATE", ie.Code)
+	}
+	if !strings.Contains(ie.Message, "频繁") {
+		t.Fatalf("message = %q，应包含页面提示文字", ie.Message)
+	}
+}
+
+// “访问受限”这类提示页映射成 WAF。
+func TestParseSearchResponseWAFHint(t *testing.T) {
+	html := `<html><head><title>爱听书 友情提示信息</title></head><body>` +
+		`<div class = "ts_div"><p class = "error">访问受限，请稍后再试</p></div></body></html>`
+	_, err := ParseSearchResponse(html)
+	if err == nil {
+		t.Fatal("受限提示页应返回错误")
+	}
+	var ie *Error
+	if !errors.As(err, &ie) || ie.Code != "WAF" {
+		t.Fatalf("err = %v, want code WAF", err)
+	}
+}
+
+// 正常结果页仍返回书籍（回归保护）。
+func TestParseSearchResponseNormal(t *testing.T) {
+	books, err := ParseSearchResponse(readFixture(t, "search.html"))
+	if err != nil {
+		t.Fatalf("正常结果页报错: %v", err)
+	}
+	if len(books) != 2 {
+		t.Fatalf("books = %d, want 2", len(books))
+	}
+}
+
+// 没有 list-works、也没有提示页的普通页面按“无结果”处理，不再是 PARSE。
+func TestParseSearchResponseEmptyUnknownPage(t *testing.T) {
+	books, err := ParseSearchResponse(`<html><head><title>搜索结果</title></head><body><p>没有内容</p></body></html>`)
+	if err != nil {
+		t.Fatalf("不应报错: %v", err)
+	}
+	if len(books) != 0 {
+		t.Fatalf("books = %d", len(books))
+	}
+}
+
+func TestParseHintPageNotHint(t *testing.T) {
+	if _, ok := ParseHintPage(`<html><head><title>正常页面</title></head></html>`); ok {
+		t.Fatal("普通页面不应被识别成提示页")
+	}
+}
+
+// HintError 给详情/章节列表复用：提示页→契约错误，普通页→nil，“无结果”页→nil。
+func TestHintError(t *testing.T) {
+	if err := HintError(`<html><head><title>正常页面</title></head><body>内容</body></html>`); err != nil {
+		t.Fatalf("普通页面 HintError = %v", err)
+	}
+	if err := HintError(readFixture(t, "search_hint_none.html")); err != nil {
+		t.Fatalf("“无相关内容”提示页 HintError = %v", err)
+	}
+	ratePage := `<html><head><title>爱听书 友情提示信息</title></head>` +
+		`<body><p class = "error">搜索过于频繁，请稍后再试</p></body></html>`
+	var ie *Error
+	if err := HintError(ratePage); !errors.As(err, &ie) || ie.Code != "RATE" {
+		t.Fatalf("频繁提示页 HintError = %v, want RATE", err)
+	}
+}
+
+// 带 Referer 请求时，0 结果返回的是“正常结果页”（list-works 里只有广告 <ins>），
+// 必须返回空列表 + nil，不能判 PARSE（真机 huyisi 报 INTERNAL 的根因）。
+func TestParseSearchResponseEmptyResultPage(t *testing.T) {
+	books, err := ParseSearchResponse(readFixture(t, "search_empty.html"))
+	if err != nil {
+		t.Fatalf("0 结果结果页不应报错: %v", err)
+	}
+	if len(books) != 0 {
+		t.Fatalf("0 结果结果页应返回空列表，实际 %d 条（侧栏推荐不能算结果）", len(books))
+	}
+}
+
+// 搜索结果只认 ul.list-works 内部；侧栏「热门推荐」的链接不能算结果。
+func TestParseSearchResultsOnlyListWorks(t *testing.T) {
+	html := readFixture(t, "search_empty.html")
+	if got := ParseSearchResults(html); len(got) != 0 {
+		t.Fatalf("0 结果页的侧栏链接被当成结果了: %+v", got)
+	}
+	// 反过来：有真实结果时也只取 list-works 里的 2 本（search.html 的侧栏同样有推荐）。
+	if got := ParseSearchResults(readFixture(t, "search.html")); len(got) != 2 {
+		t.Fatalf("search.html 结果数 = %d, want 2", len(got))
 	}
 }
 

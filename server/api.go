@@ -197,6 +197,8 @@ func errCodeMsg(err error) (string, string) {
 		return "INTERNAL", ie.Message
 	}
 	switch {
+	case errors.Is(err, itingshu.ErrParse):
+		return "PARSE", "页面解析失败：站点结构可能已改版"
 	case errors.Is(err, cache.ErrDisk):
 		return "DISK", "磁盘剩余空间不足 200MB，已停止写入"
 	case errors.Is(err, cache.ErrLimit):
@@ -385,7 +387,27 @@ func (a *App) handleAudio(w http.ResponseWriter, r *http.Request) {
 		failErr(w, err)
 		return
 	}
-	okJSON(w, map[string]any{"audioUrl": audio.AudioURL, "name": audio.Name, "next": audio.Next})
+	// 已缓存的章节顺手带上大小/时长（不为此额外请求 CDN）；未缓存时为 0。
+	var cachedBytes, cachedDurationMs int64
+	cached := false
+	if bookid, _, cid, ok := itingshu.ParsePlayPath(raw); ok {
+		if it, hit := a.cache.Get(bookid, cid); hit {
+			cached = true
+			cachedBytes = it.SizeBytes
+			cachedDurationMs = it.DurationMs
+		}
+	}
+	okJSON(w, map[string]any{
+		"audioUrl": audio.AudioURL,
+		"name":     audio.Name,
+		"next":     audio.Next,
+		// 流式播放：audioUrl 可直接当媒体源（CDN 不需要 Referer）。
+		// 注意该 CDN 不返回 Accept-Ranges（Range 请求返回整包），seek 精度不保证。
+		"streamable": true,
+		"bytes":      cachedBytes,
+		"durationMs": cachedDurationMs,
+		"cached":     cached,
+	})
 }
 
 func (a *App) handleCache(w http.ResponseWriter, r *http.Request) {

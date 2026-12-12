@@ -54,9 +54,9 @@ type CacheItem = {
 |---|---|---|---|---|
 | 1 | GET | `/health` | — | `{"ok":true,"version":"0.1.0","pid":123,"uptime":12}` |
 | 2 | GET | `/api/home` | — | `{"ok":true,"books":[Book]}` 最近更新（≤20 条） |
-| 3 | GET | `/api/search?kw=蛇小钰&page=1` | kw 必填（UTF-8 已 URL 编码） | `{"ok":true,"kw":"…","page":1,"books":[Book]}` |
+| 3 | GET | `/api/search?kw=蛇小钰&page=1` | kw 必填（UTF-8 已 URL 编码） | `{"ok":true,"kw":"…","page":1,"books":[Book]}`；**无结果时 `books: []` 且 ok:true** |
 | 4 | GET | `/api/book?id=31402&page=1` | id 数字；page 从 1 起 | `{"ok":true,"book":Book,"chapters":[Chapter],"page":1,"totalPages":19}` |
-| 5 | GET | `/api/audio?url=%2Fplay%2F31402_1_204803.html` | 播放页路径（也可传完整 URL） | `{"ok":true,"audioUrl":"https://mp3hs…m4a?sign=…","name":"…","next":{"url":"/play/…","cid":"…"}}` |
+| 5 | GET | `/api/audio?url=%2Fplay%2F31402_1_204803.html` | 播放页路径（也可传完整 URL） | `{"ok":true,"audioUrl":"https://mp3hs…m4a?sign=…","name":"…","next":{"url":"/play/…","cid":"…"},"streamable":true,"bytes":0,"durationMs":0,"cached":false}` |
 | 6 | GET | `/api/cache` | — | `{"ok":true,"items":[CacheItem],"totalBytes":0,"limitBytes":1073741824,"freeBytes":0}` |
 | 7 | POST | `/api/cache/add` | `{"bookid":"31402","cid":"204803","url":"/play/…","bookTitle":"…","title":"…","seq":1}` | `{"ok":true,"taskId":"t1"}` |
 | 8 | GET | `/api/cache/task?id=t1` | — | `{"ok":true,"task":{"id":"t1","state":"running\|done\|error","received":0,"total":275858,"error":""}}` |
@@ -107,6 +107,30 @@ GET <audioUrl>  Headers: Referer: https://m.itingshu.net/    → audio/mp4, ftyp
 
 编码细节（`encodedData`）：按 JS 的 `encodeURIComponent` 语义转义（不转义
 `A-Z a-z 0-9 - _ . ! ~ * ' ( )`），再对这段 ASCII 做标准 base64。
+
+### 搜索「无结果」与提示页（2026-12-12 实测）
+
+无结果时站点不返回结果列表，而是一张「友情提示信息」页（约 2.8KB）：
+
+```html
+<title>爱听书 友情提示信息</title> … <h2>爱听书失败提示</h2> <p>抱歉，无相关内容！</p> …
+```
+
+后端必须把这类页面判成 **`ok:true` + `books: []`**（前端显示"没找到相关书籍"空态），
+不能当成解析失败。若提示页写的是「搜索过于频繁」「请稍后再试」之类，返回
+`code:"RATE"`，并把页面里的提示文字放进 `error` 供前端原样展示。
+
+### 流式播放（边听边缓冲，2026-12-12 实测）
+
+`/api/audio` 的 `audioUrl` 可以**直接当媒体源**：
+
+- 不需要 `Referer`，直接 `GET` 返回 `200 audio/mp4`（单章 0.3–5MB）；
+- `streamable:true` 表示可直接流式播放；`cached:true` 时 `bytes`/`durationMs` 取自本地缓存索引
+  （未缓存时两者为 0，后端不会为了填这两个字段额外请求 CDN）；
+- 但 CDN **不支持 Range**（没有 `Accept-Ranges`，Range 请求返回整包且无 `Content-Range`），
+  所以流式播放的 seek 可能不精确；QML 侧应「流式优先、失败回退到缓存后播放」，
+  显式缓存仍走 `/api/cache/add`（落盘后可用 `file://` 离线播）。
+- 签名直链有有效期（`sign` 内含过期时间，约 1 小时）；过期后重新调 `/api/audio` 换新 URL。
 
 ## 服务端约束
 

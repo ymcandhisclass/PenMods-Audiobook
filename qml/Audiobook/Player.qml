@@ -34,6 +34,11 @@ Item {
     property bool sessionActive: false
     property bool speakerOn: false
 
+    // ---- 音源类型：""（未播）/ "stream"（流式）/ "cache"（本地缓存/回退）----
+    property string playSource: ""
+    // 流式失败自动回退到缓存流程时置 true（播放页状态行/日志用）
+    property bool streamFallback: false
+
     // ---- 无音频环境降级提示（同一环境只提示一次）----
     property bool audioUnavailable: false
 
@@ -71,6 +76,8 @@ Item {
     // 快速连点"下一章/上一章"时，旧异步回调靠 token 丢弃
     property int _playToken: 0
     property int _taskToken: 0
+    // 签名直链可能过期：起播失败先换一次直链重试，再回退缓存
+    property bool _streamRetried: false
 
     // =====================================================================
     // 队列 / 播放入口
@@ -127,7 +134,8 @@ Item {
 
     function play() {
         if (playState === "playing") return
-        if (playState === "downloading" || playState === "loading") return
+        if (playState === "downloading" || playState === "loading"
+                || playState === "resolving" || playState === "buffering") return
 
         if ((playState === "paused") && _engine) {
             _engine.play()
@@ -150,16 +158,20 @@ Item {
         if (playState !== "playing") return
         if (_engine) _engine.pause()
         playState = "paused"
+        _speaker(false)
         _pushSession(2)
     }
 
     // fully = true 时释放媒体会话（面板卡片消失）
     function stop(fully) {
+        streamTimer.stop()
         if (_engine) {
             try { _engine.stop() } catch (e) {}
         }
         pollTimer.stop()
         _taskId = ""
+        playSource = ""
+        streamFallback = false
         playState = "idle"
         positionMs = 0
         downloadProgress = 0
@@ -208,21 +220,28 @@ Item {
     }
 
     // =====================================================================
-    // 播放主流程：缓存检查 → 下载 → 本地播放
+    // 播放主流程：流式优先（/api/audio 直链 → MediaPlayer.source）
+    //   流式失败/10s 未起播 → 自动回退旧的缓存流程（cache/add → 轮询 → file://）
+    //   已落盘章节直接走本地缓存（离线可播）
     // =====================================================================
     function _playIndex(i) {
         if (!chapters || i < 0 || i >= chapters.length) return
         _playToken = _playToken + 1
         var token = _playToken
+        streamTimer.stop()
         index = i
         positionMs = 0
         durationMs = 0
         downloadProgress = 0
         errorText = ""
         statusText = ""
-        playState = "loading"
+        playState = "resolving"
+        playSource = ""
+        streamFallback = false
+        _streamRetried = false
         trackChanged()
         _ensureSession()
+        if (sessionActive) _pushSession(2)
 
         var ch = chapters[i]
         var bid = book ? ("" + book.bookid) : ""
@@ -232,8 +251,106 @@ Item {
         }
 
         if (ch.cached === true) {
+            // 已落盘：直接本地播（不必再取直链）
+            playSource = "cache"
             _findLocalAndPlay(bid, "" + ch.cid, token)
         } else {
+            _resolveStream(bid, ch, token)
+        }
+    }
+
+    // 第一步：/api/audio 解析直链（audioUrl 可直接当 MediaPlayer.source，不需要 Referer）
+    function _resolveStream(bid, ch, token) {
+        playState = "resolving"
+        statusText = "正在解析音频…"
+        Api.audio("" + ch.url).then(function (res) {
+            if (token !== player._playToken) return
+            var url = res && res.audioUrl ? ("" + res.audioUrl) : ""
+            if (url === "") {
+                player._fallbackToCache(bid, ch, token, "取不到音频直链")
+                return
+            }
+            player._startStream(url, bid, ch, token, res.durationMs || 0)
+        }).catch(function (err) {
+            if (token !== player._playToken) return
+            player._fallbackToCache(bid, ch, token, err.message || "取音频地址失败")
+        })
+    }
+
+    // 第二步：直接播流（不打 /api/cache/add，不等下载）
+    function _startStream(url, bid, ch, token, durMs) {
+        if (token !== _playToken) return
+        var eng = _ensureEngine()
+        if (!eng) {
+            // 离屏/无多媒体环境：不崩、不报 ReferenceError，UI 进入静音不可播状态
+            audioUnavailable = true
+            playState = "error"
+            errorText = "当前环境不支持音频播放"
+            statusText = ""
+            Router.toast("当前环境不支持音频")
+            if (sessionActive) _pushSession(0)
+            return
+        }
+        playSource = "stream"
+        try {
+            eng.setSource("" + url)
+            eng.play()
+        } catch (e) {
+            _fallbackToCache(bid, ch, token, "流式起播失败")
+            return
+        }
+        positionMs = 0
+        durationMs = durMs > 0 ? durMs : 0
+        playState = "buffering"
+        statusText = "缓冲中…"
+        if (sessionActive) _pushSession(2)
+        streamTimer.restart()
+    }
+
+    function _onStreamTimeout() {
+        if (playSource !== "stream" || playState !== "buffering") return
+        var ch = currentChapter
+        var bid = book ? ("" + book.bookid) : ""
+        _streamFailed(bid, ch, "流式缓冲超时")
+    }
+
+    // 流式起播/播放失败：先换一次签名直链重试（URL 可能过期），仍失败再回退缓存
+    function _streamFailed(bid, ch, reason) {
+        streamTimer.stop()
+        if (!_streamRetried && ch) {
+            _streamRetried = true
+            if (_engine) {
+                try { _engine.stop() } catch (e) {}
+            }
+            statusText = "重新获取音频地址…"
+            _resolveStream(bid, ch, _playToken)
+            return
+        }
+        _fallbackToCache(bid, ch, _playToken, reason)
+    }
+
+    // 流式失败 → 回退缓存流程（不再提 /api/cache/add 之外的请求）
+    function _fallbackToCache(bid, ch, token, reason) {
+        if (token !== _playToken) return
+        streamTimer.stop()
+        if (_engine) {
+            try { _engine.stop() } catch (e) {}
+        }
+        playSource = "cache"
+        streamFallback = true
+        Router.toast("已切换为缓存播放")
+        statusText = "已切换为缓存播放"
+        if (!ch) {
+            _fail("" + (reason || "播放失败"))
+            return
+        }
+        if (ch.cached === true) {
+            _findLocalAndPlay(bid, "" + ch.cid, token)
+        } else {
+            if (_taskId !== "") {
+                _fail("已有下载任务进行中")
+                return
+            }
             _startPlaybackDownload(bid, ch, token)
         }
     }
@@ -243,6 +360,7 @@ Item {
             Router.toast("已有下载任务进行中")
             return
         }
+        playSource = "cache"
         playState = "downloading"
         statusText = "正在下载…"
         _taskForPlayback = true
@@ -274,6 +392,8 @@ Item {
     }
 
     function _findLocalAndPlay(bid, cid, token) {
+        playSource = "cache"
+        streamTimer.stop()
         playState = "loading"
         statusText = "读取本地缓存…"
         Api.cacheList().then(function (res) {
@@ -305,6 +425,8 @@ Item {
     }
 
     function _playLocalPath(path, durMs) {
+        streamTimer.stop()
+        playSource = "cache"
         var eng = _ensureEngine()
         if (!eng) {
             // 离屏/无多媒体环境：不崩、不报 ReferenceError，UI 进入静音不可播状态
@@ -333,9 +455,11 @@ Item {
     }
 
     function _onEngineFinished() {
+        streamTimer.stop()
         if (chapters && index + 1 < chapters.length) {
             _playIndex(index + 1)
         } else {
+            playSource = ""
             playState = "idle"
             positionMs = durationMs
             _speaker(false)
@@ -344,15 +468,37 @@ Item {
         }
     }
 
+    // 引擎进入真正播放：流式/缓存都在这里置 playing、给扬声器上电
+    function _onEnginePlayingChanged(isPlaying) {
+        if (!isPlaying) return
+        streamTimer.stop()
+        if (playState === "playing") return
+        playState = "playing"
+        statusText = ""
+        _speaker(true)
+        _pushSession(1)
+    }
+
     function _onEngineError(msg) {
-        if (playState === "playing" || playState === "paused") {
-            _fail("" + (msg || "音频播放出错"))
+        var message = "" + (msg || "音频播放出错")
+        // 流式阶段出错（取到直链后 error，或 10s 看门狗之前就报错）→ 先换直链重试，再回退缓存
+        if (playSource === "stream"
+                && (playState === "buffering" || playState === "playing" || playState === "paused")) {
+            var ch = currentChapter
+            var bid = book ? ("" + book.bookid) : ""
+            _streamFailed(bid, ch, message)
+            return
+        }
+        if (playState === "playing" || playState === "paused" || playState === "buffering") {
+            _fail(message)
         }
     }
 
     function _fail(msg) {
+        streamTimer.stop()
         pollTimer.stop()
         _taskId = ""
+        playSource = ""
         playState = "error"
         errorText = "" + (msg || "播放失败")
         statusText = ""
@@ -370,6 +516,14 @@ Item {
         interval: 700
         repeat: true
         onTriggered: player._pollTask()
+    }
+
+    // 流式起播看门狗：10s 内没进 Playing 就回退缓存播放
+    Timer {
+        id: streamTimer
+        interval: 10000
+        repeat: false
+        onTriggered: player._onStreamTimeout()
     }
 
     function _pollTask() {
@@ -614,6 +768,7 @@ Item {
         try {
             obj.finished.connect(function () { player._onEngineFinished() })
             obj.failed.connect(function (msg) { player._onEngineError(msg) })
+            obj.playingChanged.connect(function () { player._onEnginePlayingChanged(obj.playing) })
             obj.positionChanged.connect(function () { player.positionMs = Math.round(obj.position) })
             obj.durationChanged.connect(function () {
                 if (obj.duration > 0) player.durationMs = Math.round(obj.duration)

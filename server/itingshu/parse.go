@@ -335,6 +335,8 @@ func parseBooksFromLists(base string, containers []string, limit int) []Book {
 }
 
 // ParseSearchResults 解析搜索结果页（模板 ul.list-works > li）。
+// 只解析 ul.list-works 容器内部：搜索结果页侧栏「热门推荐」里另有十几个
+// /youshengxiaoshuo/ 链接，它们不是搜索结果，绝不能算进来。
 func ParseSearchResults(html string) []Book {
 	base := "https://www.itingshu.net"
 	lists := listContainers(html, "list-works")

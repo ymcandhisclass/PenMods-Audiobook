@@ -80,10 +80,11 @@ HAVE_TIMEOUT=0
 command -v timeout >/dev/null 2>&1 && HAVE_TIMEOUT=1
 adb_run() {
     # $ADB 可能带 "-s <serial>"，所以要故意不加引号做分词
+    # stdin 必须重定向：循环里逐文件 push 时，adb 会吃掉 while read 的输入导致只推 1 个文件
     if [ "$HAVE_TIMEOUT" -eq 1 ]; then
-        timeout 20 $ADB "$@"
+        timeout 20 $ADB "$@" </dev/null
     else
-        $ADB "$@"
+        $ADB "$@" </dev/null
     fi
 }
 

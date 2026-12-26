@@ -39,6 +39,8 @@ type fakeClient struct {
 	coverCalls  int
 	bookCalls   int
 	searchCalls int
+	audioCalls  int
+	downloadURL string
 }
 
 func (f *fakeClient) Warmup(context.Context) error { return nil }
@@ -68,6 +70,9 @@ func (f *fakeClient) Book(_ context.Context, _ string, _ int) (itingshu.Book, []
 }
 
 func (f *fakeClient) Audio(_ context.Context, _ string) (itingshu.Audio, error) {
+	f.mu.Lock()
+	f.audioCalls++
+	f.mu.Unlock()
 	return f.audio, nil
 }
 
@@ -78,9 +83,10 @@ func (f *fakeClient) FetchCover(context.Context, string) ([]byte, string, error)
 	return f.cover, f.coverType, nil
 }
 
-func (f *fakeClient) DownloadAudio(_ context.Context, _ string, w io.Writer, progress func(int64, int64)) (int64, error) {
+func (f *fakeClient) DownloadAudio(_ context.Context, audioURL string, w io.Writer, progress func(int64, int64)) (int64, error) {
 	f.mu.Lock()
 	data := f.audioData
+	f.downloadURL = audioURL
 	f.mu.Unlock()
 	n, err := w.Write(data)
 	if progress != nil {
@@ -358,6 +364,9 @@ func TestSettingsGetAndPost(t *testing.T) {
 	if st["node"].(float64) != 1 || st["cacheLimitMB"].(float64) != 1024 || st["requestIntervalMs"].(float64) != 1200 {
 		t.Fatalf("默认设置错误: %v", st)
 	}
+	if st["preferCache"] != false {
+		t.Fatalf("preferCache 默认应为 false: %v", st)
+	}
 	if st["version"] != version || st["siteStatus"] != "ok" {
 		t.Fatalf("version/siteStatus = %v/%v", st["version"], st["siteStatus"])
 	}
@@ -374,13 +383,19 @@ func TestSettingsGetAndPost(t *testing.T) {
 	if st["node"].(float64) != 3 || st["cacheLimitMB"].(float64) != 512 || st["requestIntervalMs"].(float64) != 1200 {
 		t.Fatalf("更新后设置错误: %v", st)
 	}
+	// 只改 preferCache 不影响其它字段
+	_, body = doPostJSON(t, ts, "/api/settings", map[string]any{"preferCache": true})
+	st = envelope(t, body)["settings"].(map[string]any)
+	if st["preferCache"] != true || st["node"].(float64) != 3 || st["cacheLimitMB"].(float64) != 512 {
+		t.Fatalf("preferCache 更新后设置错误: %v", st)
+	}
 	// 持久化到 <data>/data/settings.json
 	raw, err := os.ReadFile(filepath.Join(dir, "data", "settings.json"))
 	if err != nil {
 		t.Fatalf("settings.json 未落盘: %v", err)
 	}
 	var saved settings
-	if err := json.Unmarshal(raw, &saved); err != nil || saved.Node != 3 {
+	if err := json.Unmarshal(raw, &saved); err != nil || saved.Node != 3 || !saved.PreferCache {
 		t.Fatalf("settings.json 内容错误: %s (%v)", raw, err)
 	}
 
@@ -498,6 +513,57 @@ func TestCacheAddRunsTaskAsync(t *testing.T) {
 	_, body = doGet(t, ts, "/api/cache/task?id="+id2)
 	if st := envelope(t, body)["task"].(map[string]any)["state"]; st != "done" {
 		t.Fatalf("已缓存章节应直接 done，实际 %v", st)
+	}
+}
+
+// 流式失败回退缓存时，cache/add 带 audioUrl：直接下载该直链，不再调取址接口。
+func TestCacheAddWithAudioURLSkipsResolve(t *testing.T) {
+	direct := "https://mp3hs.audio3.top/audios/direct.m4a?sign=1_abc"
+	fc := &fakeClient{
+		audio:     itingshu.Audio{AudioURL: "https://mp3hs.audio3.top/audios/resolved.m4a"},
+		audioData: makeTestM4A(275858, 20<<10),
+	}
+	_, ts, _ := newTestApp(t, fc)
+
+	// 非法 audioUrl 直接 BADARG
+	_, body := doPostJSON(t, ts, "/api/cache/add", map[string]any{
+		"bookid": "31402", "cid": "204803", "url": "/play/31402_1_204803.html",
+		"audioUrl": "file:///etc/passwd",
+	})
+	if m := envelope(t, body); m["ok"] == true || m["code"] != "BADARG" {
+		t.Fatalf("非法 audioUrl 应返回 BADARG: %v", m)
+	}
+
+	_, body = doPostJSON(t, ts, "/api/cache/add", map[string]any{
+		"bookid": "31402", "cid": "204803", "url": "/play/31402_1_204803.html",
+		"audioUrl": direct, "bookTitle": "蛇小钰之天青破晓", "title": "第1集", "seq": 1,
+	})
+	m := envelope(t, body)
+	if m["ok"] != true {
+		t.Fatalf("cache/add 响应异常: %v", m)
+	}
+	taskID := m["taskId"].(string)
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, body = doGet(t, ts, "/api/cache/task?id="+taskID)
+		if task := envelope(t, body)["task"].(map[string]any); task["state"] != "running" {
+			if task["state"] != "done" {
+				t.Fatalf("任务未完成: %v", task)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	fc.mu.Lock()
+	calls, used := fc.audioCalls, fc.downloadURL
+	fc.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("带 audioUrl 时不应再调取址接口，实际调用 %d 次", calls)
+	}
+	if used != direct {
+		t.Fatalf("下载应使用传入的 audioUrl，实际 %q", used)
 	}
 }
 

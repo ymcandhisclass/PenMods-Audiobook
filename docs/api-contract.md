@@ -58,12 +58,12 @@ type CacheItem = {
 | 4 | GET | `/api/book?id=31402&page=1` | id 数字；page 从 1 起 | `{"ok":true,"book":Book,"chapters":[Chapter],"page":1,"totalPages":19}` |
 | 5 | GET | `/api/audio?url=%2Fplay%2F31402_1_204803.html` | 播放页路径（也可传完整 URL） | `{"ok":true,"audioUrl":"https://mp3hs…m4a?sign=…","name":"…","next":{"url":"/play/…","cid":"…"},"streamable":true,"bytes":0,"durationMs":0,"cached":false}` |
 | 6 | GET | `/api/cache` | — | `{"ok":true,"items":[CacheItem],"totalBytes":0,"limitBytes":1073741824,"freeBytes":0}` |
-| 7 | POST | `/api/cache/add` | `{"bookid":"31402","cid":"204803","url":"/play/…","bookTitle":"…","title":"…","seq":1}` | `{"ok":true,"taskId":"t1"}` |
+| 7 | POST | `/api/cache/add` | `{"bookid":"31402","cid":"204803","url":"/play/…","bookTitle":"…","title":"…","seq":1}`；可选 `"audioUrl":"https://…m4a?sign=…"`（已解析好的直链，带上就不再取址，流式失败回退缓存时用） | `{"ok":true,"taskId":"t1"}` |
 | 8 | GET | `/api/cache/task?id=t1` | — | `{"ok":true,"task":{"id":"t1","state":"running\|done\|error","received":0,"total":275858,"error":""}}` |
 | 9 | POST | `/api/cache/delete` | `{"bookid":"…","cid":"…"}` 单章 / `{"bookid":"…"}` 整册 / `{"all":true}` 全部 | `{"ok":true,"deleted":3}` |
 | 10 | GET | `/api/cover?u=<urlencoded>` | 图片绝对 URL | 图片二进制（非 JSON） |
-| 11 | GET | `/api/settings` | — | `{"ok":true,"settings":{"node":1,"cacheLimitMB":1024,"requestIntervalMs":1200,"version":"0.1.3","siteStatus":"ok"}}` |
-| 12 | POST | `/api/settings` | `{"node":1..4,"cacheLimitMB":256..8192,"requestIntervalMs":500..5000}`（字段可缺省） | `{"ok":true,"settings":{…}}` |
+| 11 | GET | `/api/settings` | — | `{"ok":true,"settings":{"node":1,"cacheLimitMB":1024,"requestIntervalMs":1200,"preferCache":false,"version":"0.1.3","siteStatus":"ok"}}` |
+| 12 | POST | `/api/settings` | `{"node":1..4,"cacheLimitMB":256..8192,"requestIntervalMs":500..5000,"preferCache":true|false}`（字段可缺省，只改传了的） | `{"ok":true,"settings":{…}}` |
 
 ## 上游调用（服务端内部，已实测）
 
@@ -120,6 +120,19 @@ GET <audioUrl>  Headers: Referer: https://m.itingshu.net/    → audio/mp4, ftyp
 不能当成解析失败。若提示页写的是「搜索过于频繁」「请稍后再试」之类，返回
 `code:"RATE"`，并把页面里的提示文字放进 `error` 供前端原样展示。
 
+### 播放方式设置（preferCache，2026-12-26）
+
+`/api/settings` 的 `preferCache` 决定**未缓存章节**怎么播（已缓存章节始终直接播本地 `file://`）：
+
+| 值 | 行为 | 请求链 |
+|----|------|--------|
+| `false`（默认） | 流式优先：边听边缓冲，失败回退缓存 | `GET /api/audio`（1 次）→ 播流；失败 → `POST /api/cache/add{audioUrl:已取直链}` |
+| `true` | 先缓存后播：先下载到本地再播 | `POST /api/cache/add`（不带 audioUrl，服务端取址）→ 轮询 task → 播本地 |
+
+- 持久化在 `<data>/data/settings.json`；`POST /api/settings {"preferCache":true}` 立即生效。
+- QML 在每次播放未缓存章节前读一次 `GET /api/settings` 再决定路径（设置读不到时按默认流式优先）。
+- 设置页「播放方式」两个选项：`流式播放` / `先缓存后播`。
+
 ### 流式播放（边听边缓冲，2026-12-12 实测）
 
 `/api/audio` 的 `audioUrl` 可以**直接当媒体源**：
@@ -130,7 +143,12 @@ GET <audioUrl>  Headers: Referer: https://m.itingshu.net/    → audio/mp4, ftyp
 - 但 CDN **不支持 Range**（没有 `Accept-Ranges`，Range 请求返回整包且无 `Content-Range`），
   所以流式播放的 seek 可能不精确；QML 侧应「流式优先、失败回退到缓存后播放」，
   显式缓存仍走 `/api/cache/add`（落盘后可用 `file://` 离线播）。
-- 签名直链有有效期（`sign` 内含过期时间，约 1 小时）；过期后重新调 `/api/audio` 换新 URL。
+- 签名直链有有效期（`sign` 内含过期时间，约 1 小时）。
+- **每次播放只解析一次直链**（2026-12-26 定稿）：QML 流式起播失败/超时**不再重新取址**，
+  直接回退缓存，并在 `POST /api/cache/add` 里带上这次已取到的 `audioUrl`，服务端按它下载
+  （`audioUrl` 非空时不再调取址接口）。取址本身失败则直接报错，不自动重试。
+  背景：取址接口重复调用会拿到 `404` 干扰链接（随机喜马拉雅直链），且请求越密越易触发 WAF 冷却；
+  移动站 `readplay` 实测同章连取 3 次仍为真地址，但为了稳妥仍按「一次播放一次取址」实现。
 
 ## 服务端约束
 

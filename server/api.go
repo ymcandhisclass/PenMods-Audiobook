@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -428,9 +429,12 @@ func (a *App) handleCache(w http.ResponseWriter, r *http.Request) {
 }
 
 type cacheAddRequest struct {
-	BookID    string `json:"bookid"`
-	CID       string `json:"cid"`
-	URL       string `json:"url"`
+	BookID string `json:"bookid"`
+	CID    string `json:"cid"`
+	URL    string `json:"url"`
+	// AudioURL 可选：调用方已解析好的音频直链（流式失败回退缓存时复用），
+	// 非空时服务端直接下载它，不再调一次取址接口。
+	AudioURL  string `json:"audioUrl"`
 	BookTitle string `json:"bookTitle"`
 	Title     string `json:"title"`
 	Seq       int    `json:"seq"`
@@ -452,6 +456,13 @@ func (a *App) handleCacheAdd(w http.ResponseWriter, r *http.Request) {
 		fail(w, "BADARG", "url 必须是 /play/… 或 itingshu.net 的播放页")
 		return
 	}
+	if req.AudioURL != "" {
+		if u, err := url.Parse(req.AudioURL); err != nil || u.Host == "" ||
+			(u.Scheme != "http" && u.Scheme != "https") {
+			fail(w, "BADARG", "audioUrl 必须是 http(s) 链接")
+			return
+		}
+	}
 	if prev, ok := a.cache.Get(req.BookID, req.CID); ok {
 		t := a.tasks.newTask()
 		t.progress(prev.SizeBytes, prev.SizeBytes)
@@ -465,17 +476,23 @@ func (a *App) handleCacheAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 // runCacheTask 在后台完成“取址 → 下载 → 校验 → 落盘”。
+// 请求里带了 audioUrl 时直接下载它（流式回退复用已取直链），不再调取址接口。
 func (a *App) runCacheTask(t *task, req cacheAddRequest) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	a.log.Logf("cache task %s 开始: book=%s cid=%s url=%s", t.id, req.BookID, req.CID, req.URL)
+	a.log.Logf("cache task %s 开始: book=%s cid=%s url=%s audioUrl=%t",
+		t.id, req.BookID, req.CID, req.URL, req.AudioURL != "")
 
-	audio, err := a.client.Audio(ctx, req.URL)
-	if err != nil {
-		_, msg := errCodeMsg(err)
-		t.finish(msg)
-		a.log.Logf("cache task %s 取址失败: %v", t.id, err)
-		return
+	audioURL := req.AudioURL
+	if audioURL == "" {
+		audio, err := a.client.Audio(ctx, req.URL)
+		if err != nil {
+			_, msg := errCodeMsg(err)
+			t.finish(msg)
+			a.log.Logf("cache task %s 取址失败: %v", t.id, err)
+			return
+		}
+		audioURL = audio.AudioURL
 	}
 	st := a.settings.get()
 	item, err := a.cache.Download(ctx, a.client, cache.DownloadRequest{
@@ -484,7 +501,7 @@ func (a *App) runCacheTask(t *task, req cacheAddRequest) {
 		CID:        req.CID,
 		Title:      req.Title,
 		Seq:        req.Seq,
-		AudioURL:   audio.AudioURL,
+		AudioURL:   audioURL,
 		LimitBytes: int64(st.CacheLimitMB) << 20,
 	}, t.progress)
 	if err != nil {
@@ -642,7 +659,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.client.SetInterval(time.Duration(st.RequestIntervalMs) * time.Millisecond)
-		a.log.Logf("设置已更新: node=%d cacheLimitMB=%d intervalMs=%d", st.Node, st.CacheLimitMB, st.RequestIntervalMs)
+		a.log.Logf("设置已更新: node=%d cacheLimitMB=%d intervalMs=%d preferCache=%t", st.Node, st.CacheLimitMB, st.RequestIntervalMs, st.PreferCache)
 		st.SiteStatus = a.client.SiteStatus()
 		okJSON(w, map[string]any{"settings": st})
 	default:

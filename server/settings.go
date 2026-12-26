@@ -11,11 +11,14 @@ import (
 
 // settings 对应契约里 /api/settings 的 settings 对象。
 type settings struct {
-	Node              int    `json:"node"`
-	CacheLimitMB      int    `json:"cacheLimitMB"`
-	RequestIntervalMs int    `json:"requestIntervalMs"`
-	Version           string `json:"version"`
-	SiteStatus        string `json:"siteStatus"`
+	Node              int `json:"node"`
+	CacheLimitMB      int `json:"cacheLimitMB"`
+	RequestIntervalMs int `json:"requestIntervalMs"`
+	// PreferCache 为 true 时，未缓存章节默认「先缓存到本地再播放」（跳过流式）；
+	// false（默认）则流式优先、失败再回退缓存。
+	PreferCache bool   `json:"preferCache"`
+	Version     string `json:"version"`
+	SiteStatus  string `json:"siteStatus"`
 }
 
 // settingsStore 负责 <data>/data/settings.json 的读写。
@@ -30,6 +33,7 @@ func defaultSettings() settings {
 		Node:              1,
 		CacheLimitMB:      1024,
 		RequestIntervalMs: 1200,
+		PreferCache:       false,
 		Version:           version,
 		SiteStatus:        "ok",
 	}
@@ -81,6 +85,9 @@ func (s *settingsStore) apply(patch settingsPatch) (settings, error) {
 	if patch.RequestIntervalMs != nil {
 		next.RequestIntervalMs = *patch.RequestIntervalMs
 	}
+	if patch.PreferCache != nil {
+		next.PreferCache = *patch.PreferCache
+	}
 	if err := next.validate(); err != nil {
 		return s.cur, err
 	}
@@ -108,9 +115,10 @@ func (st settings) validate() error {
 
 // settingsPatch 是 POST /api/settings 的请求体，字段可缺省。
 type settingsPatch struct {
-	Node              *int `json:"node"`
-	CacheLimitMB      *int `json:"cacheLimitMB"`
-	RequestIntervalMs *int `json:"requestIntervalMs"`
+	Node              *int  `json:"node"`
+	CacheLimitMB      *int  `json:"cacheLimitMB"`
+	RequestIntervalMs *int  `json:"requestIntervalMs"`
+	PreferCache       *bool `json:"preferCache"`
 }
 
 // writeJSONAtomic 先写 .tmp 再 rename，避免掉电留下半个文件。

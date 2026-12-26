@@ -4,8 +4,14 @@ import "Api.js" as Api
 
 // 全局播放器（长寿命单例，页面 destroy 后继续播）
 //
-// 后端是"先下载后播放"：POST /api/cache/add → 轮询 /api/cache/task 到 done
-// → GET /api/cache 找本地 path → MediaPlayer 播 file:// 路径。
+// 播放流程（流式优先，一次播放只请求一次直链）：
+//   未缓存章节：GET /api/audio 取一次直链 → MediaPlayer 直接播流；
+//   流式失败：不重新取址，直接回退缓存，POST /api/cache/add 时带上已取到的 audioUrl，
+//   服务端据此下载（不再二次取址）→ 轮询 /api/cache/task 到 done → 播 file:// 本地缓存。
+//   已缓存章节：GET /api/cache 找本地 path → 直接播 file://。
+//   注意：取址接口请求越密越易触发站点 WAF（冷却 60s）或拿到 404 干扰链接，故不重试取址。
+//   设置项 preferCache=true（设置页「播放方式：先缓存后播」）时：未缓存章节跳过流式，
+//   直接 POST /api/cache/add 下载后播放（先缓存后播）。
 //
 // 宿主对象（mediaSession / shell）全部 typeof 守卫；拿不到时静默降级，
 // 保证纯 QtQuick（PyQt5 离屏）环境可加载。
@@ -38,6 +44,8 @@ Item {
     property string playSource: ""
     // 流式失败自动回退到缓存流程时置 true（播放页状态行/日志用）
     property bool streamFallback: false
+    // 设置项 preferCache：true = 未缓存章节默认「先缓存到本地再播放」（流式播放被跳过）
+    property bool preferCache: false
 
     // ---- 无音频环境降级提示（同一环境只提示一次）----
     property bool audioUnavailable: false
@@ -76,8 +84,10 @@ Item {
     // 快速连点"下一章/上一章"时，旧异步回调靠 token 丢弃
     property int _playToken: 0
     property int _taskToken: 0
-    // 签名直链可能过期：起播失败先换一次直链重试，再回退缓存
-    property bool _streamRetried: false
+    // 本次播放解析到的直链（cid -> {url, at}）：流式失败回退缓存时复用，避免二次取址
+    property var _resolvedUrls: ({})
+    // 已解析直链的有效期余量：签名约 1 小时，留 50 分钟
+    readonly property int _urlTtlMs: 50 * 60 * 1000
 
     // =====================================================================
     // 队列 / 播放入口
@@ -238,7 +248,6 @@ Item {
         playState = "resolving"
         playSource = ""
         streamFallback = false
-        _streamRetried = false
         trackChanged()
         _ensureSession()
         if (sessionActive) _pushSession(2)
@@ -255,11 +264,57 @@ Item {
             playSource = "cache"
             _findLocalAndPlay(bid, "" + ch.cid, token)
         } else {
-            _resolveStream(bid, ch, token)
+            _decideAndPlay(bid, ch, token)
         }
     }
 
-    // 第一步：/api/audio 解析直链（audioUrl 可直接当 MediaPlayer.source，不需要 Referer）
+    // 读一次最新设置（本地 127.0.0.1，开销可忽略），决定未缓存章节怎么播：
+    //   preferCache=true  → 跳过流式，直接「先缓存到本地再播放」
+    //   preferCache=false → 流式优先，失败再回退缓存（默认）
+    // 启动时同步一次设置（提示文案/首次判断用）；失败静默，播放前还会再读
+    function refreshPreferCache() {
+        Api.getSettings().then(function (res) {
+            var s = res && res.settings ? res.settings : null
+            if (s) player.preferCache = (s.preferCache === true)
+        }).catch(function () {})
+    }
+
+    Component.onCompleted: refreshPreferCache()
+
+    function _decideAndPlay(bid, ch, token) {
+        Api.getSettings().then(function (res) {
+            if (token !== player._playToken) return
+            var s = res && res.settings ? res.settings : null
+            if (s) player.preferCache = (s.preferCache === true)
+            if (player.preferCache) {
+                player._startPlaybackDownload(bid, ch, token)
+            } else {
+                player._resolveStream(bid, ch, token)
+            }
+        }).catch(function () {
+            if (token !== player._playToken) return
+            // 设置读不到：按默认（流式优先）继续，不阻断播放
+            player._resolveStream(bid, ch, token)
+        })
+    }
+
+    // 记住本次播放解析到的直链，回退缓存下载时复用（一次播放只调一次 /api/audio）
+    function _rememberUrl(ch, url) {
+        if (!ch || !url) return
+        _resolvedUrls["" + ch.cid] = { "url": "" + url, "at": Date.now() }
+    }
+
+    function _recentUrl(ch) {
+        if (!ch) return ""
+        var e = _resolvedUrls["" + ch.cid]
+        if (!e || !e.url) return ""
+        if (Date.now() - e.at > _urlTtlMs) return ""
+        return "" + e.url
+    }
+
+    // 第一步：/api/audio 解析直链（audioUrl 可直接当 MediaPlayer.source，不需要 Referer）。
+    // 每次播放只请求这一次：失败直接报错，不自动再取（站点的取址接口重复调用会吃到
+    // 404 干扰链接，且请求越密越容易被 WAF 冷却）。
     function _resolveStream(bid, ch, token) {
         playState = "resolving"
         statusText = "正在解析音频…"
@@ -267,13 +322,14 @@ Item {
             if (token !== player._playToken) return
             var url = res && res.audioUrl ? ("" + res.audioUrl) : ""
             if (url === "") {
-                player._fallbackToCache(bid, ch, token, "取不到音频直链")
+                player._fail("取不到音频直链")
                 return
             }
+            player._rememberUrl(ch, url)
             player._startStream(url, bid, ch, token, res.durationMs || 0)
         }).catch(function (err) {
             if (token !== player._playToken) return
-            player._fallbackToCache(bid, ch, token, err.message || "取音频地址失败")
+            player._fail(err.message || "取音频地址失败")
         })
     }
 
@@ -314,18 +370,10 @@ Item {
         _streamFailed(bid, ch, "流式缓冲超时")
     }
 
-    // 流式起播/播放失败：先换一次签名直链重试（URL 可能过期），仍失败再回退缓存
+    // 流式起播/播放失败：不再重新取址，直接回退缓存；
+    // 回退下载复用本次解析到的直链（见 _startPlaybackDownload），全程只请求一次 /api/audio。
     function _streamFailed(bid, ch, reason) {
         streamTimer.stop()
-        if (!_streamRetried && ch) {
-            _streamRetried = true
-            if (_engine) {
-                try { _engine.stop() } catch (e) {}
-            }
-            statusText = "重新获取音频地址…"
-            _resolveStream(bid, ch, _playToken)
-            return
-        }
         _fallbackToCache(bid, ch, _playToken, reason)
     }
 
@@ -374,6 +422,8 @@ Item {
             bookid: bid,
             cid: "" + ch.cid,
             url: "" + ch.url,
+            // 复用本次播放已解析到的直链，服务端不再二次取址（空串时服务端自行取址）
+            audioUrl: player._recentUrl(ch),
             bookTitle: bookTitle,
             title: "" + ch.title,
             seq: ch.seq || 0
@@ -481,7 +531,7 @@ Item {
 
     function _onEngineError(msg) {
         var message = "" + (msg || "音频播放出错")
-        // 流式阶段出错（取到直链后 error，或 10s 看门狗之前就报错）→ 先换直链重试，再回退缓存
+        // 流式阶段出错（取到直链后 error，或 10s 看门狗之前就报错）→ 回退缓存（复用已取直链，不再取址）
         if (playSource === "stream"
                 && (playState === "buffering" || playState === "playing" || playState === "paused")) {
             var ch = currentChapter

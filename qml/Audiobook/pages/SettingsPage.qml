@@ -4,9 +4,9 @@ import "../components"
 import "../Api.js" as Api
 import "../Format.js" as Format
 
-// 设置页：GET/POST /api/settings（音源节点 / 缓存上限 / 请求间隔），
+// 设置页：GET/POST /api/settings（音源节点 / 缓存上限 / 请求间隔 / 播放方式 preferCache），
 // 清空缓存、服务状态（GET /health）、版本
-// 布局：两列（左列 3 个设置项，右列 清空缓存/服务状态/版本），254 高内完整可见；
+// 布局：两列（左列 4 个设置项，右列 清空缓存/服务状态/版本），254 高内完整可见；
 //       外层仍包 Flickable，小屏/字体放大时可滚动。
 Item {
     id: page
@@ -15,7 +15,7 @@ Item {
     height: parent ? parent.height : 254
     property var params: ({})
 
-    property var settings: ({ node: 1, cacheLimitMB: 1024, requestIntervalMs: 1200, version: "0.1.0", siteStatus: "" })
+    property var settings: ({ node: 1, cacheLimitMB: 1024, requestIntervalMs: 1200, preferCache: false, version: "0.1.0", siteStatus: "" })
     property bool loading: true
     property string errorText: ""
     property string healthText: "服务状态未知"
@@ -26,6 +26,7 @@ Item {
         page.errorText = ""
         Api.getSettings().then(function (res) {
             page.settings = res.settings || page.settings
+            try { Player.preferCache = page.settings.preferCache === true } catch (e0) {}
             page.loading = false
         }).catch(function (err) {
             page.loading = false
@@ -44,7 +45,11 @@ Item {
 
     function save(patch) {
         Api.saveSettings(patch).then(function (res) {
-            if (res.settings) page.settings = res.settings
+            if (res.settings) {
+                page.settings = res.settings
+                // 让播放器立刻用上新的「播放方式」（每次播放前也会再读一次设置）
+                Player.preferCache = res.settings.preferCache === true
+            }
             Router.toast("已保存")
         }).catch(function (err) {
             Router.toast(err.message || "保存失败")
@@ -64,6 +69,12 @@ Item {
     function setNode(n) {
         if (page.settings.node === n) return
         page._apply({ node: n })
+    }
+
+    // 播放方式：false = 流式播放（默认，边听边缓冲）；true = 先缓存到本地再播放
+    function setPreferCache(v) {
+        if ((page.settings.preferCache === true) === (v === true)) return
+        page._apply({ preferCache: v === true })
     }
 
     function changeCacheLimit(delta) {
@@ -323,6 +334,57 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             onClicked: page.changeInterval(100)
+                        }
+                    }
+                }
+
+                // 播放方式：流式播放 / 先缓存后播放（preferCache）
+                Row {
+                    width: leftCol.width
+                    height: Theme.touchMin
+                    spacing: Theme.spacingSmall
+
+                    Text {
+                        width: 72 * Theme.s
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: "播放方式"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSmall
+                        elide: Text.ElideRight
+                    }
+
+                    Row {
+                        height: parent.height
+                        spacing: Theme.spacingSmall
+
+                        Repeater {
+                            model: [
+                                { "v": false, "t": "流式播放" },
+                                { "v": true, "t": "先缓存后播" }
+                            ]
+                            delegate: Item {
+                                width: Math.max(Theme.touchMin, 62 * Theme.s)
+                                height: parent.height
+                                property bool active: (page.settings.preferCache === true) === modelData.v
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.radiusMedium
+                                    color: active ? Theme.primary : Theme.card
+                                    border.color: Theme.border
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.t
+                                        color: active ? "#FFFFFF" : Theme.text
+                                        font.pixelSize: Theme.fontSmall
+                                    }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: page.setPreferCache(modelData.v)
+                                }
+                            }
                         }
                     }
                 }

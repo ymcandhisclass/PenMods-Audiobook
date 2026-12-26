@@ -99,7 +99,7 @@ Item {
             return Player.streamFallback ? "正在播放 · 已切换缓存" : "正在播放 · 本地缓存"
         }
         if (page.previewError !== "") return page.previewError
-        if (page.previewChapter) return "点击播放开始（流式播放，边听边缓冲）"
+        if (page.previewChapter) return Player.preferCache ? "点击播放开始（先缓存后播放）" : "点击播放开始（流式播放，边听边缓冲）"
         return ""
     }
 
